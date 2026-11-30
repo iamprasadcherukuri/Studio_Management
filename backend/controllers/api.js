@@ -21,11 +21,25 @@ api.use("/auth", (req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });
-const limited = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 30,
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
+const makeLimiter = (limit, extra = {}) =>
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    ...extra,
+  });
+// Separate counters so failed logins cannot block password changes or setup.
+const limited = makeLimiter(30);
+const loginLimited = makeLimiter(30);
+const passwordLimited = makeLimiter(30);
+const statusLimited = makeLimiter(120);
+// Per-account limit for failed logins, in addition to the per-IP limit above.
+const loginAccountLimited = makeLimiter(10, {
+  keyGenerator: (req) =>
+    "login:" + String(req.body?.email || "").toLowerCase().trim().slice(0, 254),
+  skipSuccessfulRequests: true,
+  validate: { keyGeneratorIpFallback: false },
 });
 api.get("/health", async (req, res) => {
   res.set("Cache-Control", "no-store");
@@ -182,6 +196,8 @@ api.get("/lookups", async (req, res) => {
       "SELECT id,user_id,name,mobile,active FROM staff WHERE active=true ORDER BY name",
   }))
     result[key] = (await pool.query(sql)).rows;
+  if (req.user.role !== "admin")
+    result.staff = result.staff.map(({ mobile, ...row }) => row);
   result.master_values = await masterOptions();
   res.json(result);
 });
@@ -211,9 +227,24 @@ api.get("/dashboard", async (req, res) => {
       "SELECT status,count(*)::int AS count FROM albums GROUP BY status",
     )
   ).rows;
+  if (req.user.role !== "admin") {
+    const { customers, bookings: bookingCount, pending_albums } = metrics;
+    return res.json({
+      metrics: { customers, bookings: bookingCount, pending_albums },
+      months: [],
+      bookings,
+      recent: recent.map(({ agreed_amount, ...row }) => row),
+      albums,
+    });
+  }
   res.json({ metrics, months, bookings, recent, albums });
 });
 api.get("/customers/:id/history", async (req, res) => {
+  if (
+    !/^[1-9][0-9]{0,9}$/.test(req.params.id) ||
+    Number(req.params.id) > 2147483647
+  )
+    throw fail("Invalid customer ID");
   const { rows } = await pool.query(
     `SELECT ${definitions.bookings.select} FROM bookings t ${definitions.bookings.join} WHERE t.customer_id=$1 ORDER BY t.event_date DESC`,
     [req.params.id],
