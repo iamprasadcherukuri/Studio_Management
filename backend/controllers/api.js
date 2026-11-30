@@ -31,6 +31,8 @@ const makeLimiter = (limit, extra = {}) =>
   });
 // Separate counters so failed logins cannot block password changes or setup.
 const limited = makeLimiter(30);
+// Valid bcrypt hash so unknown emails cost the same as known ones.
+const DUMMY_HASH = bcrypt.hashSync("unused-dummy-password", 12);
 const loginLimited = makeLimiter(30);
 const passwordLimited = makeLimiter(30);
 const statusLimited = makeLimiter(120);
@@ -54,7 +56,7 @@ api.get("/health", async (req, res) => {
     });
   }
 });
-api.get("/auth/status", async (req, res) => {
+api.get("/auth/status", statusLimited, async (req, res) => {
   const { rows } = await pool.query(
     "SELECT EXISTS(SELECT 1 FROM users) AS initialized",
   );
@@ -82,7 +84,7 @@ api.post("/auth/setup", limited, async (req, res) => {
   });
   res.status(201).json({ message: "Administrator created. Please sign in." });
 });
-api.post("/auth/login", limited, async (req, res) => {
+api.post("/auth/login", loginLimited, loginAccountLimited, async (req, res) => {
   if (Buffer.byteLength(String(req.body.password || ""), "utf8") > 72)
     throw fail("Password must be at most 72 UTF-8 bytes");
   const { rows } = await pool.query(
@@ -97,7 +99,7 @@ api.post("/auth/login", limited, async (req, res) => {
   const valid = await bcrypt.compare(
     String(req.body.password || ""),
     user?.password_hash ||
-      "$2b$12$XjcWQ4Vo4pBmNo1sGNTYgO.3w4A1BV1nOtP7E0iF3pT4BJgW4VP9q",
+      DUMMY_HASH,
   );
   if (!user || !valid) throw fail("Incorrect email or password", 401);
   res.json({
@@ -157,7 +159,7 @@ api.get("/payments/:id/reversals", admin, async (req, res) =>
 api.post("/payments/:id/reversals", admin, async (req, res) =>
   res.status(201).json(await reversePayment(req.params.id, req.body, req.user)),
 );
-api.post("/auth/change-password", limited, async (req, res) => {
+api.post("/auth/change-password", passwordLimited, async (req, res) => {
   const data = parse("changePassword", req.body);
   await transaction(async (c) => {
     const { rows } = await c.query(
