@@ -27,6 +27,19 @@ const makeLimiter = (limit, extra = {}) =>
     limit,
     standardHeaders: "draft-8",
     legacyHeaders: false,
+    handler: (req, res, next, options) => {
+      const minutes = Math.max(
+        1,
+        Math.ceil(
+          (req.rateLimit?.resetTime
+            ? req.rateLimit.resetTime.getTime() - Date.now()
+            : options.windowMs) / 60000,
+        ),
+      );
+      res.status(429).json({
+        error: `Too many attempts. Please wait about ${minutes} minute${minutes === 1 ? "" : "s"} and try again.`,
+      });
+    },
     ...extra,
   });
 // Separate counters so failed logins cannot block password changes or setup.

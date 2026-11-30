@@ -1049,6 +1049,7 @@ function Dashboard({ user }) {
       </>
     );
   const m = data.metrics;
+  const isAdmin = user.role === "admin";
   const cards = [
     ["Total customers", m.customers, Users, "Your growing community"],
     [
@@ -1088,7 +1089,7 @@ function Dashboard({ user }) {
         )}
       </Heading>
       <div className="stat-grid">
-        {cards.map(([label, value, Icon, caption], i) => (
+        {(isAdmin ? cards : cards.slice(0, 2)).map(([label, value, Icon, caption], i) => (
           <article className="stat-card" key={label}>
             <div className="stat-top">
               <span>{label}</span>
@@ -1105,6 +1106,7 @@ function Dashboard({ user }) {
         ))}
       </div>
       <div className="dashboard-middle">
+        {isAdmin && (
         <section className="card chart-card">
           <div className="card-heading">
             <div>
@@ -1140,6 +1142,7 @@ function Dashboard({ user }) {
             <span>All time · receipts − expenses</span>
           </div>
         </section>
+        )}
         <section className="card upcoming">
           <div className="card-heading">
             <div>
@@ -1198,7 +1201,11 @@ function Dashboard({ user }) {
           {data.recent.length ? (
             <Table
               rows={data.recent}
-              keys={["customer_name", "event_date", "agreed_amount", "status"]}
+              keys={
+                isAdmin
+                  ? ["customer_name", "event_date", "agreed_amount", "status"]
+                  : ["customer_name", "event_date", "status"]
+              }
             />
           ) : (
             <Empty
