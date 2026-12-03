@@ -1,0 +1,27 @@
+.studio-calendar { padding: clamp(12px, 2vw, 24px); min-width: 0; }
+.calendar-controls, .calendar-legend, .calendar-legend label {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.calendar-controls label { display: flex; align-items: center; gap: 6px; }
+.calendar-legend { padding: 8px 0; border: 0; margin: 12px 0; gap: 8px 16px; }
+.calendar-legend legend { font-weight: 600; }
+.calendar-swatch { width: .8rem; height: .8rem; border-radius: 50%; }
+.calendar-grid { overflow-x: auto; }
+.calendar-grid .fc { --fc-today-bg-color: #e5efff; --fc-border-color: #dbe5f2; }
+.calendar-grid .fc .calendar-selected-day { box-shadow: inset 0 0 0 2px #3979e8; }
+.calendar-grid .fc .fc-list-day.fc-day-today .fc-list-day-cushion { background: var(--fc-today-bg-color); }
+.calendar-grid .fc .fc-list-day.calendar-selected-day .fc-list-day-cushion { box-shadow: inset 0 0 0 2px #3979e8; }
+.calendar-grid .fc-event { cursor: pointer; }
+.calendar-grid .fc-event:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.calendar-event-label { display: block; overflow: hidden; text-overflow: ellipsis; padding-inline: 3px; }
+[data-theme="dark"] .calendar-grid .fc {
+  --fc-today-bg-color: #203653;
+  --fc-border-color: #384a65;
+  --fc-list-event-hover-bg-color: #283a54;
+  --fc-neutral-bg-color: #22334b;
+  --fc-page-bg-color: #1a263a;
+}
+@media (max-width: 640px) {
+  .calendar-grid :is(.fc-dayGridMonth-view, .fc-dayGridWeek-view) { min-width: 35rem; }
+  .calendar-controls { gap: 6px; }
+}

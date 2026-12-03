@@ -466,6 +466,16 @@ try {
   ).token;
   await request("/customers", { auth: staffToken });
   const staffDashboard = await request("/dashboard", { auth: staffToken });
+  const calendarRange = "/calendar?start=2026-11-13&end=2026-11-16";
+  await request(calendarRange, { auth: null, status: 401 });
+  await request("/calendar?start=2026-02-30&end=2026-03-05", { status: 400 });
+  await request("/calendar?start=2026-01-01&end=2026-12-01", { status: 400 });
+  const staffCalendar = (await request(calendarRange, { auth: staffToken })).data;
+  assert.ok(staffCalendar.some((entry) => entry.id === `booking-${booking.id}` && entry.start === "2026-11-15"));
+  assert.ok(staffCalendar.some((entry) => entry.category === "staff" && entry.title === "Test Photographer"));
+  assert.ok(staffCalendar.some((entry) => entry.id === `album-${album.id}` && entry.start === "2026-11-13"));
+  const beforeBooking = await request("/calendar?start=2026-11-13&end=2026-11-15");
+  assert.ok(!beforeBooking.data.some((entry) => entry.id === `booking-${booking.id}`));
   const recentBooking = staffDashboard.recent.find((row) => row.id === booking.id);
   assert.equal(recentBooking?.mobile, customer.mobile);
   assert.equal(Object.hasOwn(recentBooking, "agreed_amount"), false);

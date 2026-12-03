@@ -45,6 +45,7 @@ import { api, message } from "./services/api";
 import { previewBookingPrice } from "./services/booking-pricing";
 import { ReceiptPdfButton } from "./components/DocumentTools";
 const Reports = React.lazy(() => import("./pages/Reports"));
+const EventCalendar = React.lazy(() => import("./pages/EventCalendar"));
 const InvoicesPage = React.lazy(() =>
   import("./pages/Enhancements").then((module) => ({
     default: module.InvoicesPage,
@@ -72,6 +73,7 @@ const nav = [
   ["Dashboard", "/", LayoutDashboard],
   ["Customers", "/customers", Users],
   ["Bookings", "/bookings", CalendarDays],
+  ["Calendar", "/calendar", CalendarDays],
   ["Payments", "/payments", Wallet],
   ["Invoices", "/invoices", Receipt],
   ["Equipment", "/equipment", Camera],
@@ -840,7 +842,7 @@ export default function App() {
   const allowed = nav.filter(
     ([name]) =>
       isAdmin ||
-      ["Dashboard", "Customers", "Bookings", "Albums"].includes(name),
+      ["Dashboard", "Customers", "Bookings", "Calendar", "Albums"].includes(name),
   );
   const title =
     nav.find(([, path]) => path === location.pathname)?.[0] || "Dashboard";
@@ -944,6 +946,7 @@ export default function App() {
             fallback={<div className="loading">Loading page?</div>}
           >
             <Routes>
+              <Route path="/calendar" element={<EventCalendar user={user} Heading={Heading} ErrorBox={ErrorBox} Modal={Modal} />} />
               <Route path="/" element={<Dashboard user={user} Heading={Heading} Empty={Empty} ErrorBox={ErrorBox} Table={Table} featureUi={featureUi} />} />
               {[
                 "customers",

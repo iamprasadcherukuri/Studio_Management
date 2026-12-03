@@ -1,5 +1,6 @@
 import { businessDate, isCalendarDate } from "../../shared/business-date.mjs";
 import { once } from "node:events";
+import { calendarEvents } from "../services/calendar.js";
 import { csvCell } from "../../shared/csv.mjs";
 import { Router } from "express";
 import bcrypt from "bcryptjs";
@@ -136,6 +137,11 @@ api.post("/auth/login", loginLimited, loginAccountLimited, async (req, res) => {
   });
 });
 api.use(auth);
+api.get("/calendar", async (req, res) => {
+  const { start, end } = req.query;
+  const data = await calendarEvents(start, end, req.user.role);
+  res.set("Cache-Control", "no-store").json({ data });
+});
 api.get("/bookings/search", async (req, res) => {
   const q = req.query.q ?? "";
   const id = req.query.id;

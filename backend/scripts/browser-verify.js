@@ -191,8 +191,28 @@ try {
     page.getByRole("combobox", { name: "Search Customer" }),
   ).toHaveValue("Meera Rao — 9876543210");
   await page.getByRole("button", { name: "Close dialog" }).click();
+  await nav("Calendar");
+  await page.getByLabel("Date", { exact: true }).fill("2026-12-12");
+  const calendarView = page.getByLabel("Calendar view");
+  const calendarEntry = page.locator(".fc-event").filter({ hasText: "Meera Rao" });
+  for (const view of ["dayGridMonth", "dayGridWeek", "dayGridDay", "listWeek"]) {
+    await calendarView.selectOption(view);
+    await expect(calendarEntry.first()).toBeVisible();
+  }
+  const bookingCategory = page.getByRole("checkbox", { name: /Bookings.*confirmed/ });
+  await bookingCategory.uncheck();
+  await expect(calendarEntry).toHaveCount(0);
+  await bookingCategory.check();
+  await calendarEntry.first().click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: "View booking" })).toBeVisible();
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "Next period" }).click();
+  await expect(calendarEntry).toHaveCount(0);
+  await page.getByRole("button", { name: "Previous period" }).click();
+  await expect(calendarEntry.first()).toBeVisible();
   await nav("Payments");
   await page.getByRole("button", { name: "Add payment" }).click();
+  await expect(page.getByRole("button", { name: "Close dialog" })).toBeFocused();
   await page.getByRole("combobox", { name: /^Booking/ }).fill("Meera");
   await page.getByRole("option", { name: /Meera Rao/ }).first().click();
   await page.getByLabel("Amount (₹)", { exact: false }).fill("5000");
@@ -555,6 +575,13 @@ try {
     fullPage: true,
   });
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Toggle navigation" }).click();
+  await nav("Calendar");
+  await expect(page.getByLabel("Calendar view")).toHaveValue("listWeek");
+  await page.getByLabel("Date", { exact: true }).fill("2026-12-12");
+  await expect(calendarEntry.first()).toBeVisible();
+  await page.getByLabel("Calendar view").selectOption("dayGridMonth");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
   await page.getByRole("button", { name: "Toggle navigation" }).click();
   await nav("Customers");
   await expect(

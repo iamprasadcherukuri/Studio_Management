@@ -236,6 +236,11 @@ try {
     maintenance,
     201,
   );
+  const tomorrow = new Date(Date.parse(today) + 86_400_000).toISOString().slice(0, 10);
+  const calendarPath = `/calendar?start=${today}&end=${tomorrow}`;
+  const activities = (await call(calendarPath)).data;
+  assert.ok(activities.some((entry) => entry.id === `equipment-${assigned.id}` && entry.end === tomorrow));
+  assert.ok(activities.some((entry) => entry.id === `maintenance-${service.id}-service`));
   await call("/equipment-assignments", "POST", assignment, 409);
   assert.equal(Number((await call("/dashboard")).metrics.expenses), 0);
   const expense = await call(
@@ -422,6 +427,8 @@ try {
   const staffToken = (
     await call("/auth/login", "POST", { email: staff.email, password })
   ).token;
+  const staffCalendar = (await call(calendarPath, "GET", undefined, 200, staffToken)).data;
+  assert.ok(!staffCalendar.some((entry) => ["equipment", "maintenance"].includes(entry.category)));
   for (const path of [
     "/invoices",
     "/equipment",
