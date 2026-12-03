@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import listPlugin from "@fullcalendar/list";
@@ -13,7 +14,7 @@ const views = {
   dayGridMonth: "Month", dayGridWeek: "Week", dayGridDay: "Day", listWeek: "Agenda",
 };
 const categories = {
-  bookings: ["Bookings · confirmed / in progress", "#1d4ed8"],
+  bookings: ["Bookings", "#1d4ed8"],
   completed: ["Completed events", "#166534"],
   staff: ["Staff assignments", "#6b21a8"],
   equipment: ["Equipment reservations", "#9a3412"],
@@ -70,36 +71,38 @@ export default function EventCalendar({ user, Heading, ErrorBox, Modal }) {
 
   return (
     <>
-      <Heading title="Event calendar" subtitle="Bookings, assignments and deliveries in studio time." />
+      <Heading title="Event calendar" />
       <section className="card studio-calendar" aria-label="Event calendar">
-        <div className="calendar-controls">
+        <div className="calendar-toolbar">
+          <h2 aria-live="polite">{range?.title}</h2>
           <div className="calendar-controls">
-            <button onClick={() => move("prev")} aria-label="Previous period">Previous</button>
+            <div className="calendar-navigation">
+              <button onClick={() => move("prev")} aria-label="Previous period"><ChevronLeft size={17} /></button>
+              <button onClick={() => move("next")} aria-label="Next period"><ChevronRight size={17} /></button>
+            </div>
             <button onClick={() => goTo(today)}>Today</button>
-            <button onClick={() => move("next")} aria-label="Next period">Next</button>
+            <input aria-label="Date" type="date" value={selected} onChange={(e) => goTo(e.target.value)} />
+            <select aria-label="Calendar view" value={view} onChange={(e) => {
+              setView(e.target.value);
+              calendar.current.getApi().changeView(e.target.value, selected);
+            }}>{Object.entries(views).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
           </div>
-          <label>Date <input type="date" value={selected} onChange={(e) => goTo(e.target.value)} /></label>
-          <label>View <select aria-label="Calendar view" value={view} onChange={(e) => {
-            setView(e.target.value);
-            calendar.current.getApi().changeView(e.target.value, selected);
-          }}>{Object.entries(views).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         </div>
         <fieldset className="calendar-legend">
-          <legend>Categories</legend>
+          <legend className="sr-only">Filter by category</legend>
           {Object.entries(categories).filter(([key]) =>
             user.role === "admin" || !["equipment", "maintenance"].includes(key)
           ).map(([key, [label, color]]) => (
-            <label key={key}>
+            <label key={key} className="calendar-filter" style={{ "--category-color": color }}>
               <input type="checkbox" checked={!hidden.includes(key)} onChange={(e) => {
                 const checked = e.target.checked;
                 setHidden((previous) => checked ? previous.filter((item) => item !== key) : [...previous, key]);
               }} />
-              <span className="calendar-swatch" style={{ backgroundColor: color }} aria-hidden="true" />
+              <span className="calendar-swatch" aria-hidden="true"><Check size={9} strokeWidth={3} /></span>
               {label}
             </label>
           ))}
         </fieldset>
-        <h2 aria-live="polite">{range?.title}</h2>
         {loading && <p role="status">Loading calendar events…</p>}
         <ErrorBox error={error} />
         {error && <button onClick={() => setAttempt((value) => value + 1)}>Retry calendar</button>}
@@ -107,7 +110,7 @@ export default function EventCalendar({ user, Heading, ErrorBox, Modal }) {
           <FullCalendar
             ref={calendar} plugins={plugins} initialView={initialView}
             initialDate={today} now={today} timeZone="UTC" firstDay={1}
-            headerToolbar={false} events={events} height="auto" dayMaxEvents={4}
+            headerToolbar={false} events={events} height="auto" dayMaxEvents={4} fixedWeekCount={false}
             noEventsContent={loading || error ? "" : "No events in this period"}
             datesSet={({ startStr, endStr, view: current }) => setRange({
               start: startStr.slice(0, 10), end: endStr.slice(0, 10), title: current.title,

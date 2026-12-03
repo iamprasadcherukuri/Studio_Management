@@ -199,7 +199,9 @@ try {
     await calendarView.selectOption(view);
     await expect(calendarEntry.first()).toBeVisible();
   }
-  const bookingCategory = page.getByRole("checkbox", { name: /Bookings.*confirmed/ });
+  const bookingCategory = page.getByRole("checkbox", { name: "Bookings", exact: true });
+  assert.equal(await bookingCategory.locator("..").evaluate((chip) =>
+    getComputedStyle(chip).flexDirection), "row");
   await bookingCategory.uncheck();
   await expect(calendarEntry).toHaveCount(0);
   await bookingCategory.check();
@@ -210,6 +212,11 @@ try {
   await expect(calendarEntry).toHaveCount(0);
   await page.getByRole("button", { name: "Previous period" }).click();
   await expect(calendarEntry.first()).toBeVisible();
+  await calendarView.selectOption("dayGridMonth");
+  await expect(calendarEntry.first()).toBeVisible();
+  await page.getByRole("region", { name: "Event calendar" }).screenshot({
+    path: fileURLToPath(new URL("../../test-results/calendar-desktop.png", import.meta.url)),
+  });
   await nav("Payments");
   await page.getByRole("button", { name: "Add payment" }).click();
   await expect(page.getByRole("button", { name: "Close dialog" })).toBeFocused();
