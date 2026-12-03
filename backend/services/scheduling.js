@@ -16,7 +16,7 @@ export async function updateBookingReservations(c, old, next, user) {
   if (!assignments.length) return;
   const today = (
     await c.query(
-      "SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date::text today",
+      "SELECT business_today()::text today",
     )
   ).rows[0].today;
   if (assignments.some((a) => a.assigned_date <= today))

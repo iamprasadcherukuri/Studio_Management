@@ -107,6 +107,14 @@ try {
     "Female",
   );
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await page.getByRole("button", { name: "Add customer" }).click();
+  await page.getByLabel("Full name").fill("Meera Rao");
+  await page.getByLabel("Mobile number").fill("9876543210");
+  await page.getByRole("button", { name: "Save customer" }).click();
+  await expect(page.getByText("Possible existing customers")).toBeVisible();
+  await page.getByRole("button", { name: /CUS-.*Meera Rao/ }).click();
+  await expect(page.getByRole("dialog", { name: /Meera Rao.*booking history/ })).toBeVisible();
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   await nav("Bookings");
   await database.query(
     "INSERT INTO customers(name,mobile) VALUES('Suresh Reddy','9123456780')",
@@ -185,7 +193,8 @@ try {
   await page.getByRole("button", { name: "Close dialog" }).click();
   await nav("Payments");
   await page.getByRole("button", { name: "Add payment" }).click();
-  await page.getByLabel("Booking", { exact: false }).selectOption({ index: 1 });
+  await page.getByRole("combobox", { name: /^Booking/ }).fill("Meera");
+  await page.getByRole("option", { name: /Meera Rao/ }).first().click();
   await page.getByLabel("Amount (₹)", { exact: false }).fill("5000");
   await page.getByLabel(/^Additional discount type/).selectOption("PERCENTAGE");
   await page.getByLabel(/^Additional discount value/).fill("4");
@@ -242,7 +251,8 @@ try {
   await page.getByRole("button", { name: "Close dialog" }).click();
   await nav("Albums");
   await page.getByRole("button", { name: "Add album" }).click();
-  await page.getByLabel("Booking", { exact: false }).selectOption({ index: 1 });
+  await page.getByRole("combobox", { name: /^Booking/ }).fill("Meera");
+  await page.getByRole("option", { name: /Meera Rao/ }).first().click();
   await page.getByLabel("Album type").selectOption("Wedding Album");
   await page.getByLabel("Size", { exact: false }).selectOption("12×18");
   await page.getByLabel("Number of pages").fill("30");
@@ -397,7 +407,8 @@ try {
   await page
     .getByRole("button", { name: "Create invoice", exact: true })
     .click();
-  await page.getByLabel("Booking", { exact: false }).selectOption({ index: 1 });
+  await page.getByRole("combobox", { name: /^Booking/ }).fill("Meera");
+  await page.getByRole("option", { name: /Meera Rao/ }).first().click();
   await expect(page.getByLabel("Unit price (₹)")).toHaveValue("25000.00");
   await page
     .getByRole("button", { name: "Issue invoice", exact: true })
@@ -445,7 +456,8 @@ try {
     .getByRole("dialog")
     .getByLabel("Equipment", { exact: false })
     .selectOption({ index: 1 });
-  await page.getByLabel("Booking", { exact: false }).selectOption({ index: 1 });
+  await page.getByRole("combobox", { name: /^Booking/ }).fill("Meera");
+  await page.getByRole("option", { name: /Meera Rao/ }).first().click();
   await page.getByLabel("Expected return date").fill("2026-12-12");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("button", { name: "Assignments", exact: true }).click();

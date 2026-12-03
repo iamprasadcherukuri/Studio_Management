@@ -11,7 +11,7 @@ export async function audit(c, user, action, entity, id) {
 export const invoiceSelect = `SELECT i.*,i.customer_snapshot->>'name' AS customer_name,
  COALESCE(p.paid,0)::numeric(12,2) AS paid_amount,
  CASE WHEN i.status='Void' THEN 0 ELSE greatest(i.total_amount-COALESCE(p.paid,0),0) END::numeric(12,2) AS balance_amount,
- CASE WHEN i.status='Void' THEN 'Void' WHEN COALESCE(p.paid,0)>=i.total_amount THEN 'Paid' WHEN i.due_date<(now() AT TIME ZONE 'Asia/Kolkata')::date THEN 'Overdue' WHEN COALESCE(p.paid,0)>0 THEN 'Part paid' ELSE 'Unpaid' END AS payment_status
+ CASE WHEN i.status='Void' THEN 'Void' WHEN COALESCE(p.paid,0)>=i.total_amount THEN 'Paid' WHEN i.due_date<business_today() THEN 'Overdue' WHEN COALESCE(p.paid,0)>0 THEN 'Part paid' ELSE 'Unpaid' END AS payment_status
  FROM invoices i LEFT JOIN (SELECT booking_id,sum(amount) AS paid FROM payment_ledger GROUP BY booking_id) p ON p.booking_id=i.booking_id`;
 export async function invoiceDetails(id) {
   const { rows } = await pool.query(invoiceSelect + " WHERE i.id=$1", [id]);
@@ -126,7 +126,7 @@ export async function createInvoice(data, user) {
       );
     const financial = (
       await c.query(
-        "SELECT coalesce((SELECT sum(amount) FROM payment_ledger WHERE booking_id=$1),0)::text paid,(now() AT TIME ZONE 'Asia/Kolkata')::date::text today,now() issued_at",
+        "SELECT coalesce((SELECT sum(amount) FROM payment_ledger WHERE booking_id=$1),0)::text paid,business_today()::text today,now() issued_at",
         [booking.id],
       )
     ).rows[0];

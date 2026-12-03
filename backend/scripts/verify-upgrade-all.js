@@ -12,8 +12,31 @@ if (
   throw new Error("Local disposable upgrade tests only");
 const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await c.connect();
+const freshSchema = "studio_parity_" + randomBytes(6).toString("hex");
+async function catalog(schema) {
+  await c.query("SELECT set_config('search_path',$1,false)", [schema + ",public"]);
+  const { rows } = await c.query(
+    `SELECT 'column' AS kind, table_name || '.' || column_name AS name,
+             concat_ws('|',udt_name,is_nullable,is_generated,generation_expression,column_default) AS definition
+      FROM information_schema.columns WHERE table_schema=$1
+      UNION ALL SELECT 'constraint', c.relname || '.' || p.conname,
+             pg_get_constraintdef(p.oid) || '|' || p.convalidated
+      FROM pg_constraint p JOIN pg_class c ON c.oid=p.conrelid WHERE c.relnamespace=$1::regnamespace
+      UNION ALL SELECT 'index', indexname, indexdef FROM pg_indexes WHERE schemaname=$1
+      UNION ALL SELECT 'trigger', c.relname || '.' || t.tgname,pg_get_triggerdef(t.oid) || '|' || t.tgenabled::text
+      FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid WHERE c.relnamespace=$1::regnamespace AND NOT t.tgisinternal
+      UNION ALL SELECT 'function', p.proname,pg_get_functiondef(p.oid) FROM pg_proc p WHERE p.pronamespace=$1::regnamespace
+      UNION ALL SELECT 'view',viewname,definition FROM pg_views WHERE schemaname=$1
+      ORDER BY 1,2,3`,
+    [schema],
+  );
+  return rows.map((row) => ({ ...row, definition: row.definition.replaceAll(schema, "<schema>") }));
+}
 try {
-  for (const stage of [0, 1, 5, 7]) {
+  const installSql = await readFile(new URL("../database/install_all.sql", import.meta.url), "utf8");
+  await c.query(installSql.replace(/\bstudio\b/g, freshSchema));
+  const freshCatalog = await catalog(freshSchema);
+  for (const stage of [0, 1, 5, 7, 8]) {
     const schema = "studio_upgrade_test_" + randomBytes(6).toString("hex");
     assert.match(schema, /^studio_upgrade_test_[a-f0-9]{12}$/);
     try {
@@ -112,6 +135,10 @@ try {
         ).rows.map((r) => r.version),
         migrationVersions,
       );
+      const migratedCatalog = await catalog(schema);
+      const legacyOptionalType = (row) => stage === 5 && row.kind === "column" && row.name === "customers.gender";
+      assert.deepEqual(migratedCatalog.filter((row) => !legacyOptionalType(row)),
+        freshCatalog.filter((row) => !legacyOptionalType(row)));
       const counts = (
         await c.query(
           "SELECT (SELECT count(*) FROM payments)::int payments,(SELECT count(*) FROM expenses)::int expenses,(SELECT sum(amount)::text FROM payment_ledger) net",
@@ -140,5 +167,7 @@ try {
     }
   }
 } finally {
+  await c.query("ROLLBACK");
+  await c.query("DROP SCHEMA IF EXISTS " + freshSchema + " CASCADE");
   await c.end();
 }

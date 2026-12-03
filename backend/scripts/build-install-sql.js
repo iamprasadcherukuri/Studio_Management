@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { migrationVersions } from "../database/versions.js";
+import { migrationVersions, normalizeMigration } from "../database/versions.js";
 const core = await readFile(
   new URL("../database/schema.sql", import.meta.url),
   "utf8",
@@ -42,18 +42,7 @@ const customerDetailsSource = await readFile(
 );
 // Recover installations where the optional columns exist without the 006 marker.
 // Keep the historical migration unchanged; never cast or overwrite customer data.
-const customerDetails = customerDetailsSource
-  .replace("ADD COLUMN title TEXT", "ADD COLUMN IF NOT EXISTS title TEXT")
-  .replace("ADD COLUMN gender TEXT", "ADD COLUMN IF NOT EXISTS gender TEXT")
-  + `
-DO $customer_details_types$ BEGIN
- IF EXISTS(SELECT 1 FROM pg_attribute
-   WHERE attrelid='customers'::regclass AND attname IN ('title','gender')
-     AND NOT attisdropped AND (atttypid NOT IN ('text'::regtype,'varchar'::regtype) OR attgenerated<>'')) THEN
-  RAISE EXCEPTION 'Existing customer title/gender columns must be text or varchar and not generated. No data changed.';
- END IF;
-END;$customer_details_types$;
-`;
+const customerDetails = normalizeMigration("006_customer_title_gender", customerDetailsSource);
 const paymentDiscounts = await readFile(
   new URL(
     "../database/migrations/007_payment_discounts.up.sql",
@@ -63,6 +52,10 @@ const paymentDiscounts = await readFile(
 );
 const auditFixes = await readFile(
   new URL("../database/migrations/008_audit_fixes.up.sql", import.meta.url),
+  "utf8",
+);
+const stabilization = await readFile(
+  new URL("../database/migrations/009_stabilization.up.sql", import.meta.url),
   "utf8",
 );
 const sql = `-- Photography Studio: one-run FRESH installation (core + invoices + equipment).
@@ -89,9 +82,10 @@ ${staffDetails}
 ${customerDetails}
 ${paymentDiscounts}
 ${auditFixes}
+${stabilization}
 
 CREATE TABLE schema_migrations(version TEXT PRIMARY KEY,applied_at TIMESTAMPTZ NOT NULL DEFAULT now());
-INSERT INTO schema_migrations(version) VALUES('001_invoices_equipment'),('002_payment_reversals'),('003_receipt_design'),('004_master_management'),('005_staff_details'),('006_customer_title_gender'),('007_payment_discounts'),('008_audit_fixes');
+INSERT INTO schema_migrations(version) VALUES${migrationVersions.map((version) => `('${version}')`).join(",")};
 COMMIT;
 `;
 await writeFile(new URL("../database/install_all.sql", import.meta.url), sql);
@@ -222,7 +216,7 @@ await writeFile(
   `-- ONE-RUN UPGRADE for an existing Photography Studio database.
 -- Select the target database/project in your SQL client. The application schema is studio.
 -- Verify a backup first. Review this file before running on production.
--- Applies only missing migrations 001-008. Repeat runs skip recorded versions.
+-- Applies only missing migrations. Repeat runs skip recorded versions.
 -- No DROP/TRUNCATE of application tables; no financial history backfill.
 BEGIN;
 SET LOCAL search_path TO studio,public;

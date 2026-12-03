@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from "react";
+import Dashboard from "./pages/Dashboard";
+import { businessDate as today, displayBusinessDate as date, displayBusinessTimestamp } from "../../shared/business-date.mjs";
+import React, { useEffect, useRef, useState } from "react";
 import CustomerSearchSelect from "./components/CustomerSearchSelect";
 import SettingsSection from "./components/SettingsSection";
 import BookingInformation from "./components/BookingInformation";
 import PaymentDiscountPreview from "./components/PaymentDiscountPreview";
-import { formatMoney, subtractMoney } from "./services/money";
+import { formatMoney } from "./services/money";
 import MasterManagement from "./pages/MasterManagement";
 import {
   NavLink,
@@ -30,7 +32,6 @@ import {
   ChevronRight,
   Menu,
   X,
-  Download,
   Printer,
   Pencil,
   Trash2,
@@ -41,9 +42,9 @@ import {
 } from "lucide-react";
 
 import { api, message } from "./services/api";
-import { csvCell } from "./services/csv";
 import { previewBookingPrice } from "./services/booking-pricing";
-import { FeatureSummary, ReceiptPdfButton } from "./components/DocumentTools";
+import { ReceiptPdfButton } from "./components/DocumentTools";
+const Reports = React.lazy(() => import("./pages/Reports"));
 const InvoicesPage = React.lazy(() =>
   import("./pages/Enhancements").then((module) => ({
     default: module.InvoicesPage,
@@ -54,18 +55,8 @@ const EquipmentPage = React.lazy(() =>
     default: module.EquipmentPage,
   })),
 );
-const RevenueChart = React.lazy(() => import("./components/RevenueChart"));
 
 const money = formatMoney;
-const today = () =>
-  new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-const date = (v) =>
-  v
-    ? new Date(String(v).slice(0, 10) + "T12:00:00").toLocaleDateString(
-        "en-IN",
-        { day: "numeric", month: "short", year: "numeric" },
-      )
-    : "—";
 const stages = [
   "Pending",
   "Photo Selection",
@@ -149,8 +140,8 @@ const columns = {
   ],
   expenses: ["date", "category", "description", "amount", "method"],
   users: ["name", "email", "role", "active"],
-  packages: ["name", "amount", "description"],
-  staff: ["name", "mobile", "dob", "email", "address"],
+  packages: ["active", "name", "amount", "description"],
+  staff: ["active", "name", "mobile", "dob", "email", "address"],
 };
 const fields = {
   customers: [
@@ -310,16 +301,16 @@ function FormFields({
   return (
     <div className="form-grid">
       {definitions[kind].map(([key, label, type = "text", required = true]) => {
-        if (key === "customer_id")
+        if (key === "customer_id" || key === "booking_id")
           return (
             <CustomerSearchSelect
               key={key}
               id={key}
+              kind={key === "booking_id" ? "bookings" : "customers"}
+              fieldLabel={key === "booking_id" ? label : "Search Customer"}
               value={value[key]}
               required={required}
-              onChange={(customerId) =>
-                setValue((previous) => ({ ...previous, [key]: customerId }))
-              }
+              onChange={(recordId) => setValue({ ...value, [key]: recordId })}
             />
           );
         const entityCode = ({
@@ -352,6 +343,9 @@ function FormFields({
               { id: value[key], name: value.event_type || "Saved event type" },
             ],
           };
+        if (key === "package_id" && value[key] && !(lookups.packages || []).some((row) => String(row.id) === String(value[key]))) {
+          type = [...(lookups.packages || []), { id: value[key], name: value.package_name || "Saved package" }];
+        }
         const common = {
           id: key,
           name: key,
@@ -414,7 +408,7 @@ function FormFields({
                   })
                 }
               >
-                {lookups.staff?.map((x) => (
+                {[...(lookups.staff || []), ...(value.inactive_staff || []).filter((row) => !(lookups.staff || []).some((staff) => staff.id === row.id))].map((x) => (
                   <option value={x.id} key={x.id}>
                     {x.name}
                   </option>
@@ -458,7 +452,7 @@ function FormFields({
                     : undefined
                 }
                 max={
-                  ["dob", "actual_delivery"].includes(key) ? today() : undefined
+                  (["dob", "actual_delivery"].includes(key) || (key === "date" && ["payments", "expenses", "expense"].includes(kind))) ? today() : undefined
                 }
                 min={type === "number" ? (key === "pages" ? 1 : 0) : undefined}
                 step={
@@ -950,7 +944,7 @@ export default function App() {
             fallback={<div className="loading">Loading page?</div>}
           >
             <Routes>
-              <Route path="/" element={<Dashboard user={user} />} />
+              <Route path="/" element={<Dashboard user={user} Heading={Heading} Empty={Empty} ErrorBox={ErrorBox} Table={Table} featureUi={featureUi} />} />
               {[
                 "customers",
                 "bookings",
@@ -980,7 +974,7 @@ export default function App() {
                     path="/equipment"
                     element={<EquipmentPage ui={featureUi} />}
                   />
-                  <Route path="/reports" element={<Reports />} />
+                  <Route path="/reports" element={<Reports Heading={Heading} ErrorBox={ErrorBox} Table={Table} Empty={Empty} />} />
                   <Route
                     path="/settings"
                     element={
@@ -1022,275 +1016,12 @@ function Heading({
     </div>
   );
 }
-function Dashboard({ user }) {
-  const [data, setData] = useState(null),
-    [error, setError] = useState("");
-  const load = () => {
-    setError("");
-    api
-      .get("/dashboard")
-      .then((r) => setData(r.data))
-      .catch((e) => setError(message(e)));
-  };
-  useEffect(load, []);
-  if (!data)
-    return (
-      <>
-        <Heading
-          title="Your studio overview"
-          subtitle="A clear view of what’s happening."
-        />
-        <ErrorBox error={error} />
-        {error ? (
-          <button onClick={load}>Try again</button>
-        ) : (
-          <div className="loading">Loading your studio overview…</div>
-        )}
-      </>
-    );
-  const m = data.metrics;
-  const isAdmin = user.role === "admin";
-  const cards = [
-    ["Total customers", m.customers, Users, "Your growing community"],
-    [
-      "Total bookings",
-      m.bookings,
-      CalendarDays,
-      "Every moment on the calendar",
-    ],
-    [
-      "Payments received",
-      money(m.received),
-      Wallet,
-      "Net receipts after reversals",
-    ],
-    [
-      "Pending payments",
-      money(m.pending),
-      Receipt,
-      "Outstanding booking balance",
-    ],
-  ];
-  return (
-    <>
-      <Heading
-        title={`A little clarity. A lot of possibility.`}
-        subtitle={`Welcome back, ${user.name.split(" ")[0]}. Here’s how your studio is doing.`}
-      >
-        <div className="date-pill">
-          <CalendarDays size={16} />
-          {date(today())}
-        </div>
-        {user.role === "admin" && (
-          <NavLink className="primary" to="/bookings?new=1">
-            <Plus size={17} />
-            New booking
-          </NavLink>
-        )}
-      </Heading>
-      <div className="stat-grid">
-        {(isAdmin ? cards : cards.slice(0, 2)).map(([label, value, Icon, caption], i) => (
-          <article className="stat-card" key={label}>
-            <div className="stat-top">
-              <span>{label}</span>
-              <div className={"stat-icon tone-" + i}>
-                <Icon size={19} />
-              </div>
-            </div>
-            <h2>{value}</h2>
-            <small>
-              <span className="mini-dot" />
-              {caption}
-            </small>
-          </article>
-        ))}
-      </div>
-      <div className="dashboard-middle">
-        {isAdmin && (
-        <section className="card chart-card">
-          <div className="card-heading">
-            <div>
-              <h2>Money in, money out</h2>
-              <p>Your studio’s cash flow over the last 6 months</p>
-            </div>
-            <span className="subtle-tag">Monthly overview</span>
-          </div>
-          <div className="chart-legend">
-            <span>
-              <i />
-              Payments received
-            </span>
-            <span>
-              <i />
-              Expenses paid
-            </span>
-          </div>
-          <div className="chart">
-            <React.Suspense
-              fallback={<div className="loading">Loading chart?</div>}
-            >
-              <RevenueChart months={data.months} />
-            </React.Suspense>
-          </div>
-          <div className="chart-bottom">
-            <span>
-              Net cash balance{" "}
-              <strong>
-                {money(m.cash_balance ?? subtractMoney(m.received, m.expenses))}
-              </strong>
-            </span>
-            <span>All time · receipts − expenses</span>
-          </div>
-        </section>
-        )}
-        <section className="card upcoming">
-          <div className="card-heading">
-            <div>
-              <h2>Coming into focus</h2>
-              <p>Your next scheduled events</p>
-            </div>
-            <CalendarDays size={20} />
-          </div>
-          {data.bookings.length ? (
-            data.bookings.map((b) => (
-              <NavLink
-                className="event-row"
-                key={b.id}
-                to={`/bookings?booking=${b.id}`}
-                aria-label={`View booking for ${b.customer_name}`}
-              >
-                <div className="date-square">
-                  <strong>{new Date(b.event_date).getDate()}</strong>
-                  <small>
-                    {new Date(b.event_date).toLocaleString("en", {
-                      month: "short",
-                    })}
-                  </small>
-                </div>
-                <div>
-                  <strong>{b.customer_name}</strong>
-                  <p>
-                    {b.event_type} · {b.location}
-                  </p>
-                </div>
-                <ChevronRight size={15} />
-              </NavLink>
-            ))
-          ) : (
-            <Empty
-              text="A little room to create"
-              detail="Upcoming bookings will appear here."
-            />
-          )}
-          <NavLink className="card-link" to="/bookings">
-            View all bookings <ArrowUpRight size={16} />
-          </NavLink>
-        </section>
-      </div>
-      <div className="dashboard-bottom">
-        <section className="card">
-          <div className="card-heading">
-            <div>
-              <h2>Recent bookings</h2>
-              <p>The latest additions to your calendar</p>
-            </div>
-            <NavLink className="text-link" to="/bookings">
-              View all <ArrowUpRight size={14} />
-            </NavLink>
-          </div>
-          {data.recent.length ? (
-            <Table
-              rows={data.recent}
-              keys={
-                isAdmin
-                  ? ["customer_name", "event_date", "agreed_amount", "status"]
-                  : ["customer_name", "event_date", "status"]
-              }
-            />
-          ) : (
-            <Empty
-              text="Your next chapter starts here"
-              detail="Add a customer and create your first booking."
-            />
-          )}
-        </section>
-        <section className="card delivery">
-          <div className="card-heading">
-            <div>
-              <h2>From screen to keepsake</h2>
-              <p>Album delivery progress</p>
-            </div>
-            <Images size={20} />
-          </div>
-          <div className="delivery-count">
-            <strong>{m.pending_albums}</strong>
-            <span>albums in the making</span>
-          </div>
-          {[
-            "Pending",
-            "Photo Selection",
-            "Editing",
-            "Design",
-            "Customer Approval",
-            "Printing",
-            "Ready for Delivery",
-          ].map((s, i) => {
-            const n = data.albums.find((x) => x.status === s)?.count || 0;
-            return (
-              <div className="progress-row" key={s}>
-                <div>
-                  <span>{s}</span>
-                  <strong>{n}</strong>
-                </div>
-                <div className="track">
-                  <i
-                    style={{
-                      width: `${Math.min(100, (n / Math.max(1, Number(m.pending_albums))) * 100)}%`,
-                      background: [
-                        "#86adf7",
-                        "#729ef4",
-                        "#6190ee",
-                        "#5083e3",
-                        "#3e77d9",
-                        "#2b69cf",
-                      ][i],
-                    }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-          <NavLink className="card-link" to="/albums">
-            Manage albums <ArrowUpRight size={16} />
-          </NavLink>
-        </section>
-      </div>
-      {user.role === "admin" && <FeatureSummary ui={featureUi} />}
-      <div className="mini-stats">
-        <span>
-          <Receipt size={18} />
-          Total expenses <strong>{money(m.expenses)}</strong>
-        </span>
-        <span>
-          <Wallet size={18} />
-          Net cash balance{" "}
-          <strong>
-            {money(m.cash_balance ?? subtractMoney(m.received, m.expenses))}
-          </strong>
-        </span>
-        <span>
-          <Images size={18} />
-          Pending albums <strong>{m.pending_albums}</strong>
-        </span>
-      </div>
-    </>
-  );
-}
 function cell(key, value) {
   if (value === null || value === undefined || value === "") return "—";
   if (["status", "role", "payment_status", "availability"].includes(key))
     return <Badge>{value}</Badge>;
-  if (key === "active") return value ? "Yes" : "No";
+  if (["created_at", "updated_at", "cancelled_at", "voided_at"].includes(key)) return displayBusinessTimestamp(value);
+  if (key === "active") return <Badge>{value ? "Active" : "Inactive"}</Badge>;
   if (
     [
       "amount",
@@ -1316,8 +1047,7 @@ function cell(key, value) {
   if (
     key === "dob" ||
     key.includes("date") ||
-    key.includes("delivery") ||
-    key === "created_at"
+    key.includes("delivery")
   )
     return date(value);
   if (key === "booking_id") return "#" + value;
@@ -1397,7 +1127,9 @@ function Records({
     [reversing, setReversing] = useState(null),
     [reversalForm, setReversalForm] = useState({}),
     [reversalRows, setReversalRows] = useState([]),
-    [confirm, setConfirm] = useState(null);
+    [confirm, setConfirm] = useState(null),
+    [duplicates, setDuplicates] = useState([]);
+  const submission = useRef(false);
   const title = kind[0].toUpperCase() + kind.slice(1);
   const singular = {
     customers: "customer",
@@ -1437,13 +1169,14 @@ function Records({
   }, [kind, page, search, filter, from, to]);
   const fetchLookups = () =>
     api
-      .get("/lookups")
+      .get("/lookups", { params: { compact: 1 } })
       .then((r) => setLookups(r.data))
       .catch((e) => setError(message(e)));
   useEffect(() => {
     if (kind === "expenses") fetchLookups();
   }, [kind]);
   function start(row) {
+    setDuplicates([]);
     setError("");
     setNotice("");
     setValue(
@@ -1500,12 +1233,20 @@ function Records({
   useEffect(() => {
     if (new URLSearchParams(location.search).get("new")) start();
   }, []);
-  async function save(e) {
+  async function save(e, allowDuplicate = false) {
     e.preventDefault();
-    if (saving) return;
+    if (submission.current) return;
+    submission.current = true;
     setSaving(true);
     setError("");
     try {
+      if (kind === "customers" && !allowDuplicate) {
+        const response = await api.post("/customers/duplicates", { ...value, exclude_id: editing.id });
+        if (response.data.data.length) {
+          setDuplicates(response.data.data);
+          return;
+        }
+      }
       let receiptNumber;
       if (editing.id) await api.put(`/${kind}/${editing.id}`, value);
       else {
@@ -1523,6 +1264,7 @@ function Records({
     } catch (e) {
       setError(message(e));
     } finally {
+      submission.current = false;
       setSaving(false);
     }
   }
@@ -1626,7 +1368,7 @@ function Records({
               }}
             />
           </div>
-          {["bookings", "albums", "expenses"].includes(kind) && (
+          {["bookings", "albums", "expenses", "staff", "packages"].includes(kind) && (
             <select
               aria-label="Filter by status or category"
               value={filter}
@@ -1642,7 +1384,9 @@ function Records({
                 ? stages
                 : kind === "bookings"
                   ? ["confirmed", "in progress", "completed", "cancelled"]
-                  : (lookups.master_values || [])
+                  : ["staff", "packages"].includes(kind)
+                    ? [{ id: "active", name: "Active" }, { id: "inactive", name: "Inactive" }]
+                    : (lookups.master_values || [])
                       .filter((v) => v.entity_code === "EXPENSE_CATEGORY")
                       .map((v) => ({ id: v.stored_value, name: v.value_name }))
               ).map((x) => (
@@ -1765,6 +1509,25 @@ function Records({
                     <Pencil size={15} />
                   </button>
                 )}
+                {["packages", "staff"].includes(kind) && user.role === "admin" && (
+                  <button onClick={async () => {
+                    setError("");
+                    try {
+                      let acknowledgeUpcoming = false;
+                      if (kind === "staff" && r.active) {
+                        const { data } = await api.get("/staff/" + r.id + "/upcoming");
+                        const bookings = data.data.map((booking) => "#" + booking.id + " (" + date(booking.event_date) + ")");
+                        if (bookings.length && !window.confirm("Upcoming bookings: " + bookings.join(", ") + ". Deactivate this staff member?"))
+                          return;
+                        acknowledgeUpcoming = bookings.length > 0;
+                      }
+                      await api.patch("/" + kind + "/" + r.id + "/status", { active: !r.active, acknowledgeUpcoming });
+                      load();
+                    } catch (e) {
+                      setError(message(e));
+                    }
+                  }}>{r.active ? "Deactivate" : "Activate"}</button>
+                )}
                 {canDelete && (
                   <button
                     className="icon-button danger"
@@ -1835,9 +1598,27 @@ function Records({
             <FormFields
               kind={kind}
               value={value}
-              setValue={setValue}
+              setValue={(next) => { setDuplicates([]); setValue(next); }}
               lookups={lookups}
             />
+            {kind === "customers" && duplicates.length > 0 && (
+              <section className="help-text" aria-live="polite">
+                <strong>Possible existing customers</strong>
+                <ul>
+                  {duplicates.map((customer) => (
+                    <li key={customer.id}>
+                      <button type="button" onClick={() => {
+                        setEditing(null);
+                        history(customer);
+                      }}>{customer.customer_code} ? {customer.name} ? {customer.mobile}</button>
+                    </li>
+                  ))}
+                </ul>
+                <button type="button" disabled={saving} onClick={(event) => {
+                  if (event.currentTarget.form.reportValidity()) save(event, true);
+                }}>{editing.id ? "Save anyway" : "Create separate customer"}</button>
+              </section>
+            )}
             {kind === "bookings" && (
               <p className="help-text">
                 Record advances separately in Payments after saving this
@@ -2192,151 +1973,7 @@ function Records({
     </>
   );
 }
-function Reports() {
-  const [type, setType] = useState("summary"),
-    [from, setFrom] = useState(today().slice(0, 7) + "-01"),
-    [to, setTo] = useState(today()),
-    [data, setData] = useState([]),
-    [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
-  useEffect(() => {
-    let active = true;
-    setBusy(true);
-    setError("");
-    api
-      .get("/reports", { params: { type, from, to } })
-      .then((r) => {
-        if (active) setData(r.data.data);
-      })
-      .catch((e) => {
-        if (active) {
-          setData([]);
-          setError(message(e));
-        }
-      })
-      .finally(() => {
-        if (active) setBusy(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [type, from, to]);
-  function exportCSV() {
-    const keys = Object.keys(data[0]);
-    const escape = csvCell;
-    const csv =
-      "\uFEFF" +
-      [keys, ...data.map((r) => keys.map((k) => r[k]))]
-        .map((row) => row.map(escape).join(","))
-        .join("\r\n");
-    const url = URL.createObjectURL(
-      new Blob([csv], { type: "text/csv;charset=utf-8" }),
-    );
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `studio-${type}-${from}-${to}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-  return (
-    <>
-      <Heading
-        eyebrow="SEE THE BIGGER PICTURE"
-        title="Reports & insights"
-        subtitle="Clear numbers. Confident decisions."
-      >
-        <button
-          className="primary"
-          disabled={!data.length || busy || !!error}
-          onClick={exportCSV}
-        >
-          <Download size={17} />
-          Export CSV
-        </button>
-      </Heading>
-      <section className="card">
-        <div className="toolbar">
-          <label className="inline-label">
-            Report
-            <select value={type} onChange={(e) => setType(e.target.value)}>
-              {Object.entries({
-                summary: "Cash summary",
-                daily: "Daily receipts",
-                monthly: "Monthly receipts",
-                yearly: "Yearly receipts",
-                receipts: "Payment receipts",
-                bookings: "Bookings",
-                outstanding: "Outstanding balances",
-                expenses: "Expenses",
-                categories: "Expense categories",
-                albums: "Album deliveries",
-                customers: "Customer history",
-              }).map(([v, n]) => (
-                <option value={v} key={v}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="inline-label">
-            From
-            <input
-              type="date"
-              required
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-            />
-          </label>
-          <label className="inline-label">
-            To
-            <input
-              type="date"
-              required
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-            />
-          </label>
-          <div className="preset-buttons">
-            {["Month", "Year", "All time"].map((p) => (
-              <button
-                key={p}
-                onClick={() => {
-                  setTo(today());
-                  setFrom(
-                    p === "Month"
-                      ? today().slice(0, 7) + "-01"
-                      : p === "Year"
-                        ? today().slice(0, 4) + "-01-01"
-                        : "2000-01-01",
-                  );
-                }}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-        </div>
-        <ErrorBox error={error} />
-        {busy ? (
-          <div className="loading">Preparing report…</div>
-        ) : data.length ? (
-          <Table rows={data} keys={Object.keys(data[0])} />
-        ) : (
-          <Empty
-            text="No data in this period"
-            detail="Choose another date range or add records to your studio."
-          />
-        )}
-      </section>
-      <p className="help-text">
-        Net cash balance = payments received − expenses paid in the selected
-        period. It is a cash measure, not accounting profit. Bookings and
-        outstanding reports use event dates; deliveries use actual delivery, or
-        expected delivery when undelivered.
-      </p>
-    </>
-  );
-}
+
 function StudioSettings({ settings, onSave, user }) {
   const [value, setValue] = useState(settings),
     [busy, setBusy] = useState(false),

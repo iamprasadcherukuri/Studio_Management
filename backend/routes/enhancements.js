@@ -125,7 +125,7 @@ enhancements.get("/equipment", async (req, res) => {
       where +=
         key === "category"
           ? ` AND e.category=$${params.length}`
-          : ` AND (CASE WHEN e.status='Available' AND EXISTS(SELECT 1 FROM equipment_assignments a WHERE a.equipment_id=e.id AND a.status='Active' AND a.assigned_date<=(now() AT TIME ZONE 'Asia/Kolkata')::date) THEN 'Assigned' ELSE e.status END)=$${params.length}`;
+          : ` AND (CASE WHEN e.status='Available' AND EXISTS(SELECT 1 FROM equipment_assignments a WHERE a.equipment_id=e.id AND a.status='Active' AND a.assigned_date<=business_today()) THEN 'Assigned' ELSE e.status END)=$${params.length}`;
     }
   await list(req, res, equipmentSelect, where, params);
 });

@@ -1,3 +1,4 @@
+import { businessDate, isCalendarDate } from "../../shared/business-date.mjs";
 import { z } from "zod";
 const id = z.coerce.number().int().positive();
 const text = z.string().trim().min(1).max(500);
@@ -11,9 +12,7 @@ const date = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(
-    (v) =>
-      !Number.isNaN(Date.parse(v)) &&
-      new Date(v).toISOString().slice(0, 10) === v,
+    isCalendarDate,
     "Invalid calendar date",
   );
 const optionalDate = z.preprocess(
@@ -113,7 +112,7 @@ export const enhancementSchemas = {
       (v) => (v === "" || v == null ? undefined : v),
       id.optional(),
     ),
-    date: z.preprocess((v) => (v === "" ? undefined : v), date.optional()),
+    date: z.preprocess((v) => (v === "" ? undefined : v), date.refine((v) => v <= businessDate(), "Expense date cannot be in the future").optional()),
     method: z.preprocess(
       (v) => (v === "" ? undefined : v),
       z.enum(["Cash", "UPI", "Bank transfer", "Cheque"]).optional(),

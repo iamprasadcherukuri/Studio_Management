@@ -1,12 +1,14 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { api, message } from "../services/api";
-const label = (customer) =>
-  `${customer.customer_name} — ${customer.mobile_number}`;
+const label = (customer) => customer.mobile_number ?
+  `${customer.customer_name} — ${customer.mobile_number}` : customer.customer_name;
 export default function CustomerSearchSelect({
   value,
   onChange,
   required = true,
   id = "customer_id",
+  kind = "customers",
+  fieldLabel = "Search Customer",
 }) {
   const listId = useId(),
     input = useRef(null),
@@ -31,7 +33,7 @@ export default function CustomerSearchSelect({
     setLoading(true);
     setError("");
     api
-      .get("/customers/search", {
+      .get("/" + kind + "/search", {
         params: { id: value },
         signal: controller.signal,
       })
@@ -42,7 +44,7 @@ export default function CustomerSearchSelect({
         setText(customer ? label(customer) : "");
         if (!customer)
           setError(
-            "Selected customer is unavailable. Search and select another customer.",
+            "Selected record is unavailable. Search and select another record.",
           );
       })
       .catch((e) => {
@@ -55,11 +57,11 @@ export default function CustomerSearchSelect({
       alive = false;
       controller.abort();
     };
-  }, [value]);
+  }, [value, kind]);
   useEffect(() => {
     input.current?.setCustomValidity(
-      required && !selected
-        ? "Select an existing customer from the search results."
+      (required || text) && !selected
+        ? "Select an existing record from the search results."
         : "",
     );
   }, [selected, required, text]);
@@ -83,7 +85,7 @@ export default function CustomerSearchSelect({
     setActive(-1);
     const timer = setTimeout(() => {
       api
-        .get("/customers/search", {
+        .get("/" + kind + "/search", {
           params: { q: text },
           signal: controller.signal,
         })
@@ -105,7 +107,7 @@ export default function CustomerSearchSelect({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [text, open, selected]);
+  }, [text, open, selected, kind]);
   function choose(customer) {
     epoch.current++;
     setSelected(customer);
@@ -147,7 +149,7 @@ export default function CustomerSearchSelect({
       }}
     >
       <label htmlFor={id}>
-        <span>Search Customer{required && <b> *</b>}</span>
+        <span>{fieldLabel}{required && <b> *</b>}</span>
       </label>
       <input
         ref={input}
@@ -156,7 +158,7 @@ export default function CustomerSearchSelect({
         role="combobox"
         autoComplete="off"
         required={required}
-        placeholder="Search by customer name or mobile number..."
+        placeholder={kind === "customers" ? "Search by customer name or mobile number..." : "Search bookings by number or customer"}
         value={text}
         aria-expanded={open && !selected}
         aria-controls={listId}
@@ -186,7 +188,7 @@ export default function CustomerSearchSelect({
           <ul
             id={listId}
             role="listbox"
-            aria-label="Matching customers"
+            aria-label="Matching records"
             aria-busy={loading}
           >
             {rows.map((customer, index) => (
@@ -205,11 +207,11 @@ export default function CustomerSearchSelect({
           </ul>
           {loading ? (
             <div className="customer-search-status" role="status">
-              Searching customers…
+              Searching…
             </div>
           ) : !error && !rows.length ? (
             <div className="customer-search-status" role="status">
-              No customers found
+              {kind === "customers" ? "No customers found" : "No bookings found"}
             </div>
           ) : null}
         </div>

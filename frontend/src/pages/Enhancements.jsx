@@ -111,7 +111,7 @@ export function InvoicesPage({ ui }) {
   async function start() {
     setError("");
     try {
-      setLookups((await api.get("/lookups")).data);
+      setLookups((await api.get("/lookups", { params: { compact: 1 } })).data);
       setForm({
         booking_id: "",
         invoice_date: today(),
@@ -605,7 +605,7 @@ export function EquipmentPage({ ui }) {
   }, [tab, page, search, category, status]);
   useEffect(() => {
     api
-      .get("/lookups")
+      .get("/lookups", { params: { compact: 1 } })
       .then((r) => setLookups((previous) => ({ ...previous, ...r.data })))
       .catch((e) => setError(message(e)));
   }, []);
@@ -614,7 +614,7 @@ export function EquipmentPage({ ui }) {
     setDetail(null);
     try {
       const [lookup, assets, expenses] = await Promise.all([
-        api.get("/lookups"),
+        api.get("/lookups", { params: { compact: 1 } }),
         api.get("/equipment/options"),
         kind === "expense"
           ? api.get("/equipment/expense-options")

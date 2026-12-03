@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -392,8 +393,8 @@ try {
     3,
   );
   assert.equal(
-    cashRows.reduce((sum, row) => sum + Number(row.amount), 0),
-    0,
+    cashRows.reduce((sum, row) => sum.plus(row.amount), new Decimal(0)).toFixed(2),
+    "0.00",
   );
   const staff = await call(
     "/users",

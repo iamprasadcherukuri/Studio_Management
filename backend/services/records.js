@@ -17,7 +17,7 @@ export const definitions = {
     search: "c.name || ' ' || t.location || ' ' || e.name",
     join: "JOIN customers c ON c.id=t.customer_id JOIN event_types e ON e.id=t.event_type_id LEFT JOIN packages p ON p.id=t.package_id",
     select:
-      "t.*,coalesce((SELECT sum(payment_discount_amount) FROM payments WHERE booking_id=t.id),0) AS payment_discounts,coalesce(t.booking_discount_amount,t.discount_amount-coalesce((SELECT sum(payment_discount_amount) FROM payments WHERE booking_id=t.id),0)) AS booking_discount_amount,c.name AS customer_name,e.name AS event_type,p.name AS package_name,COALESCE((SELECT sum(amount) FROM payment_ledger WHERE booking_id=t.id),0) AS paid,t.agreed_amount-COALESCE((SELECT sum(amount) FROM payment_ledger WHERE booking_id=t.id),0) AS outstanding,ARRAY(SELECT staff_id FROM booking_staff WHERE booking_id=t.id) AS staff_ids",
+      "t.*,coalesce((SELECT sum(payment_discount_amount) FROM payments WHERE booking_id=t.id),0) AS payment_discounts,coalesce(t.booking_discount_amount,t.discount_amount-coalesce((SELECT sum(payment_discount_amount) FROM payments WHERE booking_id=t.id),0)) AS booking_discount_amount,c.name AS customer_name,e.name AS event_type,p.name AS package_name,COALESCE((SELECT sum(amount) FROM payment_ledger WHERE booking_id=t.id),0) AS paid,t.agreed_amount-COALESCE((SELECT sum(amount) FROM payment_ledger WHERE booking_id=t.id),0) AS outstanding,ARRAY(SELECT staff_id FROM booking_staff WHERE booking_id=t.id) AS staff_ids,(SELECT json_agg(json_build_object('id',s.id,'name',s.name) ORDER BY s.id) FROM booking_staff bs JOIN staff s ON s.id=bs.staff_id WHERE bs.booking_id=t.id AND NOT s.active) AS inactive_staff",
   },
   payments: {
     table: "payments",
@@ -45,7 +45,7 @@ export function fail(message, status = 400) {
   return Object.assign(new Error(message), { status });
 }
 export async function writeRecord(kind, data, user, recordId) {
-  return transaction(async (client) => {
+  const result = await transaction(async (client) => {
     const table = definitions[kind].table;
     const { staff_ids, ...values } = data;
     if (kind === "expenses" && !recordId && !data.idempotency_key)
@@ -62,7 +62,7 @@ export async function writeRecord(kind, data, user, recordId) {
         [idempotency_key],
       );
       const old = (
-        await client.query("SELECT * FROM expenses WHERE idempotency_key=$1", [
+        await client.query("SELECT * FROM expenses WHERE idempotency_key=$1 FOR UPDATE", [
           idempotency_key,
         ])
       ).rows[0];
@@ -73,6 +73,22 @@ export async function writeRecord(kind, data, user, recordId) {
             409,
           );
         return old;
+      }
+      const deleted = (
+        await client.query(
+          "SELECT expense_id,request_hash FROM expense_submission_tombstones WHERE idempotency_key=$1",
+          [idempotency_key],
+        )
+      ).rows[0];
+      if (deleted) {
+        const samePayload = deleted.request_hash === hash;
+        await client.query(
+          "INSERT INTO audit_logs(user_id,action,entity,entity_id,details) VALUES($1,'reject_expense_retry','expenses',$2,$3)",
+          [user.id, deleted.expense_id, { reason: samePayload ? "original_deleted" : "payload_changed" }],
+        );
+        return { deletedExpenseConflict: samePayload
+          ? "The original expense was deleted. Submit a new expense to record it again."
+          : "This expense submission key is already used for different details" };
       }
       values.request_hash = hash;
     }
@@ -96,6 +112,18 @@ export async function writeRecord(kind, data, user, recordId) {
             )
           ).rows[0].amount
         : 0;
+      if (values.package_id && values.package_id !== old?.package_id) {
+        const { rows } = await client.query("SELECT active FROM packages WHERE id=$1 FOR SHARE", [values.package_id]);
+        if (!rows[0]?.active) throw fail("Choose an active package");
+      }
+      if (staff_ids?.length) {
+        const { rows } = await client.query(
+          "SELECT s.active, EXISTS(SELECT 1 FROM booking_staff bs WHERE bs.booking_id=$2 AND bs.staff_id=s.id) AS assigned FROM staff s WHERE id=ANY($1::int[]) ORDER BY id FOR SHARE",
+          [staff_ids, recordId ?? null],
+        );
+        if (rows.length !== new Set(staff_ids).size || rows.some((row) => !row.active && !row.assigned))
+          throw fail("Choose active staff for new assignments");
+      }
       Object.assign(values, bookingPricing(data, old, granted));
       if (old) await updateBookingReservations(client, old, data, user);
       delete values.total_amount;
@@ -253,7 +281,7 @@ export async function writeRecord(kind, data, user, recordId) {
       recordId ? [...params, recordId] : params,
     );
     if (!rows[0]) throw fail("Record not found", 404);
-    if (kind === "bookings") {
+    if (kind === "bookings" && staff_ids) {
       await client.query("DELETE FROM booking_staff WHERE booking_id=$1", [
         rows[0].id,
       ]);
@@ -270,4 +298,6 @@ export async function writeRecord(kind, data, user, recordId) {
     );
     return rows[0];
   });
+  if (result.deletedExpenseConflict) throw fail(result.deletedExpenseConflict, 409);
+  return result;
 }

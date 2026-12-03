@@ -55,7 +55,7 @@ try {
   await c.query(
     "CREATE TABLE schema_migrations(version TEXT PRIMARY KEY,applied_at TIMESTAMPTZ NOT NULL DEFAULT now())",
   );
-  for (const version of migrationVersions.slice(0, -1)) {
+  for (const version of migrationVersions.slice(0, migrationVersions.indexOf("008_audit_fixes"))) {
     await c.query(
       await readFile(
         new URL(`../database/migrations/${version}.up.sql`, import.meta.url),
@@ -74,6 +74,8 @@ try {
       [hash],
     )
   ).rows[0];
+  const truncatedLegacy = (await c.query("INSERT INTO customers(id,name,mobile) VALUES(100010,'Legacy truncated code','9876500100') RETURNING id,customer_code")).rows[0];
+  assert.equal(truncatedLegacy.customer_code, "CUS-10001");
   const legacyCustomer = (
     await c.query(
       "INSERT INTO customers(name,mobile) VALUES('Legacy fixture','9876543210') RETURNING id",
@@ -220,6 +222,32 @@ try {
     status: "confirmed",
     staff_ids: [],
   };
+  await c.query("SELECT setval(pg_get_serial_sequence('customers','id'),99998)");
+  const highCustomers = await Promise.all([1,2,3].map((index) =>
+    call("/customers", "POST", { name: "Boundary fixture " + index, mobile: "9876500000" }, 201)));
+  assert.deepEqual(highCustomers.map((row) => row.customer_code).sort(), ["CUS-100000","CUS-100001","CUS-99999"]);
+  await c.query("SELECT setval(pg_get_serial_sequence('invoices','id'),99999999)");
+  assert.equal((await c.query("SELECT customer_code FROM customers WHERE id=$1", [legacyCustomer.id])).rows[0].customer_code, "CUS-" + String(legacyCustomer.id).padStart(5, "0"));
+  assert.deepEqual((await c.query("SELECT id,customer_code FROM customers WHERE id=$1", [truncatedLegacy.id])).rows[0], truncatedLegacy);
+  checks.push("N03 concurrent customer codes span the five-digit boundary and legacy codes are unchanged");
+
+  const packageFixture = (await c.query("INSERT INTO packages(name,amount) VALUES('Lifecycle package',900) RETURNING id")).rows[0];
+  const staffFixture = (await c.query("INSERT INTO staff(name) VALUES('Lifecycle staff') RETURNING id")).rows[0];
+  const lifecyclePayload = { ...bookData, package_id: packageFixture.id, staff_ids: [staffFixture.id] };
+  const lifecycleBooking = await call("/bookings", "POST", lifecyclePayload, 201);
+  assert.ok((await call("/staff/" + staffFixture.id + "/upcoming")).data.some((row) => row.id === lifecycleBooking.id));
+  await call("/packages/" + packageFixture.id + "/status", "PATCH", { active: false });
+  await call("/staff/" + staffFixture.id + "/status", "PATCH", { active: false }, 409);
+  await call("/staff/" + staffFixture.id + "/status", "PATCH", { active: false, acknowledgeUpcoming: true });
+  const editedLifecycle = await call("/bookings/" + lifecycleBooking.id, "PUT", { ...lifecyclePayload, notes: "Historical selections retained" });
+  assert.equal(editedLifecycle.agreed_amount, lifecycleBooking.agreed_amount);
+  await call("/bookings", "POST", lifecyclePayload, 400);
+  await call("/bookings", "POST", { ...lifecyclePayload, package_id: null }, 400);
+  assert.ok((await call("/packages?status=inactive")).data.some((row) => row.id === packageFixture.id));
+  assert.ok((await call("/staff?status=inactive")).data.some((row) => row.id === staffFixture.id));
+  await call("/packages/" + packageFixture.id + "/status", "PATCH", { active: true });
+  await call("/staff/" + staffFixture.id + "/status", "PATCH", { active: true });
+  checks.push("N09/N10 historical selections survive deactivation and editing; new assignments require active records");
   const booking = await call("/bookings", "POST", bookData, 201);
   const pay = (id, amount, extra = {}) => ({
     booking_id: id,
@@ -230,6 +258,7 @@ try {
     idempotency_key: randomUUID(),
     ...extra,
   });
+  await call("/payments", "POST", pay(booking.id, "100", { date: dates.future }), 400);
   const first = await call(
     "/payments",
     "POST",
@@ -818,6 +847,40 @@ try {
   await call(`/expenses/${expenses[0].id}`, "PUT", { ...expense, amount: 99 });
   outcomes.P03 =
     "Pass: same/concurrent key returns original ID, changed payload rejects, distinct keys allow legitimate equal expenses, missing key rejected";
+  const totalsBeforeDelete = await call("/reports?type=expenses&page=1&limit=1");
+  await call("/expenses/" + expenses[0].id, "DELETE");
+  await Promise.all([1, 2].map(() => call("/expenses", "POST", expense, 409)));
+  await call("/expenses", "POST", { ...expense, amount: 101 }, 409);
+  await call("/expenses", "POST", { ...expense, date: dates.future, idempotency_key: randomUUID() }, 400);
+  const totalsAfterDelete = await call("/reports?type=expenses&page=1&limit=1");
+  assert.equal(totalsAfterDelete.total, totalsBeforeDelete.total - 1);
+  assert.equal(new Decimal(totalsBeforeDelete.totals.amount).minus(totalsAfterDelete.totals.amount).toFixed(2), "99.00");
+  assert.equal(totalsAfterDelete.data.length, 1);
+  const tombstone = await c.query("SELECT expense_id FROM expense_submission_tombstones WHERE idempotency_key=$1", [expense.idempotency_key]);
+  assert.equal(tombstone.rows[0].expense_id, expenses[0].id);
+  checks.push("N14 deleted expense keys reject identical and changed retries without changing report totals");
+  const concurrentExpense = { ...expense, idempotency_key: randomUUID() };
+  const concurrentRow = await call("/expenses", "POST", concurrentExpense, 201);
+  const [, racingRetry] = await Promise.all([
+    call("/expenses/" + concurrentRow.id, "DELETE"),
+    raw("/expenses", "POST", concurrentExpense),
+  ]);
+  assert.ok([201, 409].includes(racingRetry.status));
+  if (racingRetry.status === 201) assert.equal(racingRetry.data.id, concurrentRow.id);
+  await call("/expenses", "POST", concurrentExpense, 409);
+  const logged = await c.query("SELECT count(*)::int AS count FROM audit_logs WHERE action='reject_expense_retry' AND entity_id=$1", [concurrentRow.id]);
+  assert.ok(logged.rows[0].count >= 1);
+  const matches = await call("/customers/duplicates", "POST", { name: customer.name.toUpperCase(), mobile: customer.mobile });
+  assert.ok(matches.data.some((row) => row.id === customer.id));
+  const excluded = await call("/customers/duplicates", "POST", { name: customer.name, mobile: customer.mobile, exclude_id: customer.id });
+  assert.ok(!excluded.data.some((row) => row.id === customer.id));
+  const byCode = await call("/customers/search?q=" + customer.customer_code);
+  assert.equal(byCode.data[0].customer_id, customer.id);
+  const byBooking = await call("/bookings/search?id=" + issuedBook.id);
+  assert.equal(byBooking.data[0].customer_id, issuedBook.id);
+  const compact = await call("/lookups?compact=1");
+  assert.ok(!Object.hasOwn(compact, "customers") && !Object.hasOwn(compact, "bookings"));
+  checks.push("N06/N11 lookup by code and ID, compact payload, normalized duplicate warnings and self-exclusion");
   const album = {
     booking_id: issuedBook.id,
     album_type: "Wedding Album",
@@ -926,6 +989,10 @@ try {
   );
   outcomes.P07 =
     "Pass: over-72-byte Unicode input rejected before hashing/login/change; existing hashes unchanged";
+  const highInvoice = (await c.query("SELECT id,invoice_number FROM invoices WHERE id>=100000000 ORDER BY id LIMIT 1")).rows[0];
+  assert.equal(highInvoice.id, "100000000");
+  assert.equal(highInvoice.invoice_number, "INV-100000000");
+  checks.push("N03 invoices preserve all digits beyond the eight-digit boundary");
   await call("/health");
   await c.query(
     "DELETE FROM schema_migrations WHERE version='008_audit_fixes'",
@@ -955,6 +1022,17 @@ try {
   await call("/health");
   outcomes.P08 =
     "Pass: missing migration, required column or critical trigger makes readiness 503; liveness remains 200";
+  await c.query("INSERT INTO expenses(date,category,description,amount,method) SELECT '2001-01-01','Travel','=fixture-'||n,n,'Cash' FROM generate_series(1,255) n");
+  const reportFilter = "/reports?type=expenses&from=2001-01-01&to=2001-01-01&sort=amount&direction=desc";
+  const reportPage = await call(reportFilter + "&page=2&limit=20");
+  assert.equal(reportPage.total, 255);
+  assert.equal(reportPage.totals.amount, "32640.00");
+  assert.equal(reportPage.data[0].amount, "235.00");
+  const fullCsv = await call(reportFilter + "&format=csv&page=2&limit=20");
+  assert.equal(fullCsv.trimEnd().split("\r\n").length, 256);
+  assert.match(fullCsv, /'=fixture-255/);
+  assert.match(fullCsv, /'=fixture-1"/);
+  checks.push("N07 sort, pagination and exact filtered totals reconcile with full multi-batch formula-safe CSV");
   const second = (
     await c.query(
       "INSERT INTO users(name,email,password_hash,role_id) SELECT 'Other Admin','other@example.test',$1,id FROM roles WHERE name='admin' RETURNING id",

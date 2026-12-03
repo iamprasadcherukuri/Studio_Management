@@ -1,3 +1,4 @@
+import { businessDate, isCalendarDate } from "../../shared/business-date.mjs";
 import { z } from "zod";
 const text = z.string().trim().min(1).max(500);
 const optional = z
@@ -24,9 +25,7 @@ const date = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(
-    (v) =>
-      !Number.isNaN(Date.parse(v)) &&
-      new Date(v).toISOString().slice(0, 10) === v,
+    isCalendarDate,
     "Invalid date",
   );
 const optionalDate = z.preprocess(
@@ -109,7 +108,7 @@ export const schemas = {
     discount_amount: money.optional(),
     notes: optional,
     status: z.enum(["confirmed", "in progress", "completed", "cancelled"]),
-    staff_ids: z.array(id).default([]),
+    staff_ids: z.array(id).optional(),
   }),
   payments: z.object({
     payment_discount_type: z
@@ -117,7 +116,7 @@ export const schemas = {
       .default("NONE"),
     payment_discount_value: money.default(0),
     booking_id: id,
-    date,
+    date: date.refine((v) => v <= businessDate(), "Payment date cannot be in the future"),
     amount: money.refine((v) => v > 0, "Amount must be positive"),
     method: z.preprocess(
       (value) => (value === "Bank Transfer" ? "Bank transfer" : value),
@@ -142,9 +141,7 @@ export const schemas = {
         (v) =>
           !v ||
           v <=
-            new Date().toLocaleDateString("en-CA", {
-              timeZone: "Asia/Kolkata",
-            }),
+            businessDate(),
         "Actual delivery date cannot be in the future",
       ),
       status: z.enum(stages),
@@ -161,7 +158,7 @@ export const schemas = {
       (v) => (v == null ? undefined : v),
       z.uuid().optional(),
     ),
-    date,
+    date: date.refine((v) => v <= businessDate(), "Expense date cannot be in the future"),
     category: text,
     description: text,
     amount: money.refine((v) => v > 0, "Amount must be positive"),
@@ -181,7 +178,7 @@ export const schemas = {
     dob: date.refine(
       (v) =>
         v <=
-        new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
+        businessDate(),
       "Date of birth cannot be in the future",
     ),
     email: z.email().transform((v) => v.toLowerCase()),

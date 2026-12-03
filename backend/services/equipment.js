@@ -4,7 +4,7 @@ import { fail } from "./records.js";
 import { audit } from "./invoices.js";
 import { validateRecordMasters } from "./master-values.js";
 import { lockScheduling } from "./scheduling.js";
-export const equipmentSelect = `SELECT e.*,CASE WHEN e.status='Available' AND EXISTS(SELECT 1 FROM equipment_assignments a WHERE a.equipment_id=e.id AND a.status='Active' AND a.assigned_date<=(now() AT TIME ZONE 'Asia/Kolkata')::date) THEN 'Assigned' ELSE e.status END AS availability FROM equipment e`;
+export const equipmentSelect = `SELECT e.*,CASE WHEN e.status='Available' AND EXISTS(SELECT 1 FROM equipment_assignments a WHERE a.equipment_id=e.id AND a.status='Active' AND a.assigned_date<=business_today()) THEN 'Assigned' ELSE e.status END AS availability FROM equipment e`;
 async function lockEquipment(c, id) {
   await lockScheduling(c);
   const row = (
@@ -99,7 +99,7 @@ export async function assignEquipment(data, user) {
     )
       throw fail("The reservation must include the booking event date");
     const conflicts = await c.query(
-      "SELECT id FROM equipment_assignments WHERE equipment_id=$1 AND status='Active' AND (daterange(assigned_date,expected_return_date,'[]') && daterange($2::date,$3::date,'[]') OR expected_return_date<(now() AT TIME ZONE 'Asia/Kolkata')::date)",
+      "SELECT id FROM equipment_assignments WHERE equipment_id=$1 AND status='Active' AND (daterange(assigned_date,expected_return_date,'[]') && daterange($2::date,$3::date,'[]') OR expected_return_date<business_today())",
       [data.equipment_id, data.assigned_date, data.expected_return_date],
     );
     if (conflicts.rowCount)
@@ -136,7 +136,7 @@ export async function returnEquipment(id, date, user) {
     await lockEquipment(c, first.equipment_id);
     const row = (
       await c.query(
-        "SELECT *,(now() AT TIME ZONE 'Asia/Kolkata')::date::text AS today FROM equipment_assignments WHERE id=$1 FOR UPDATE",
+        "SELECT *,business_today()::text AS today FROM equipment_assignments WHERE id=$1 FOR UPDATE",
         [id],
       )
     ).rows[0];

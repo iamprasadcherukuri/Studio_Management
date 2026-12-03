@@ -1,3 +1,4 @@
+import { migrationVersions } from "../database/versions.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -64,7 +65,7 @@ try {
   );
   assert.equal(
     (await c.query("SELECT count(*)::int n FROM schema_migrations")).rows[0].n,
-    8,
+    migrationVersions.length,
   );
   process.env.NODE_ENV = "test";
   process.env.DB_SCHEMA = schema;

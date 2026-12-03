@@ -1,13 +1,13 @@
 -- ONE-RUN UPGRADE for an existing Photography Studio database.
 -- Select the target database/project in your SQL client. The application schema is studio.
 -- Verify a backup first. Review this file before running on production.
--- Applies only missing migrations 001-008. Repeat runs skip recorded versions.
+-- Applies only missing migrations. Repeat runs skip recorded versions.
 -- No DROP/TRUNCATE of application tables; no financial history backfill.
 BEGIN;
 SET LOCAL search_path TO studio,public;
 SELECT pg_advisory_xact_lock(hashtext('studio-migrations:studio'));
 DO $upgrade_all$
-DECLARE required_table TEXT; expected TEXT[]:=ARRAY['001_invoices_equipment','002_payment_reversals','003_receipt_design','004_master_management','005_staff_details','006_customer_title_gender','007_payment_discounts','008_audit_fixes']; n INTEGER;
+DECLARE required_table TEXT; expected TEXT[]:=ARRAY['001_invoices_equipment','002_payment_reversals','003_receipt_design','004_master_management','005_staff_details','006_customer_title_gender','007_payment_discounts','008_audit_fixes','009_stabilization']; n INTEGER;
 BEGIN
  FOREACH required_table IN ARRAY ARRAY['roles','users','customers','event_types','packages','staff','bookings','booking_staff','payments','albums','expenses','audit_logs','studio_settings'] LOOP
   IF to_regclass('studio.'||required_table) IS NULL THEN RAISE EXCEPTION 'Missing base table %. Use install_all.sql only for an empty installation; do not upgrade a partial schema.',required_table; END IF;
@@ -349,6 +349,68 @@ END;$$;
 CREATE TRIGGER guard_granted_discounts BEFORE UPDATE ON bookings FOR EACH ROW EXECUTE FUNCTION guard_granted_discounts();
 $migration_8$;
  INSERT INTO schema_migrations(version) VALUES('008_audit_fixes');
+END IF;
+IF NOT EXISTS(SELECT 1 FROM schema_migrations WHERE version='009_stabilization') THEN
+ EXECUTE $migration_9$-- Retain existing stored codes, including any historical truncated codes.
+ALTER TABLE customers ALTER COLUMN customer_code DROP EXPRESSION;
+ALTER TABLE invoices ALTER COLUMN invoice_number DROP EXPRESSION;
+
+CREATE FUNCTION assign_customer_code() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_OP = 'INSERT' THEN
+  NEW.customer_code := 'CUS-' || lpad(NEW.id::text, greatest(5, length(NEW.id::text)), '0');
+ ELSIF NEW.id IS DISTINCT FROM OLD.id OR NEW.customer_code IS DISTINCT FROM OLD.customer_code THEN
+  RAISE EXCEPTION 'Customer identifiers are immutable' USING ERRCODE = '23514';
+ END IF;
+ RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION assign_invoice_number() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_OP = 'INSERT' THEN
+  NEW.invoice_number := 'INV-' || lpad(NEW.id::text, greatest(8, length(NEW.id::text)), '0');
+ ELSIF NEW.id IS DISTINCT FROM OLD.id OR NEW.invoice_number IS DISTINCT FROM OLD.invoice_number THEN
+  RAISE EXCEPTION 'Invoice identifiers are immutable' USING ERRCODE = '23514';
+ END IF;
+ RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER assign_customer_code BEFORE INSERT OR UPDATE ON customers
+ FOR EACH ROW EXECUTE FUNCTION assign_customer_code();
+CREATE TRIGGER assign_invoice_number BEFORE INSERT OR UPDATE ON invoices
+ FOR EACH ROW EXECUTE FUNCTION assign_invoice_number();
+
+CREATE TABLE expense_submission_tombstones (
+ idempotency_key uuid PRIMARY KEY,
+ request_hash text NOT NULL,
+ expense_id integer NOT NULL,
+ deleted_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE FUNCTION retain_expense_submission() RETURNS trigger LANGUAGE plpgsql
+ SET search_path FROM CURRENT AS $$
+BEGIN
+ IF OLD.idempotency_key IS NOT NULL THEN
+  INSERT INTO expense_submission_tombstones(idempotency_key, request_hash, expense_id)
+  VALUES (OLD.idempotency_key, OLD.request_hash, OLD.id);
+ END IF;
+ RETURN OLD;
+END;
+$$;
+
+CREATE TRIGGER retain_expense_submission AFTER DELETE ON expenses
+ FOR EACH ROW EXECUTE FUNCTION retain_expense_submission();
+
+CREATE FUNCTION business_today() RETURNS date LANGUAGE sql STABLE AS $$
+ SELECT (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date
+$$;
+ALTER TABLE payments ALTER COLUMN date SET DEFAULT business_today();
+
+ALTER TABLE packages ADD COLUMN active boolean NOT NULL DEFAULT true;
+$migration_9$;
+ INSERT INTO schema_migrations(version) VALUES('009_stabilization');
 END IF;
  IF EXISTS(SELECT 1 FROM pg_constraint WHERE connamespace='studio'::regnamespace AND NOT convalidated) THEN RAISE EXCEPTION 'Unvalidated constraints found; upgrade rolled back'; END IF;
 END;

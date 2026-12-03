@@ -1,3 +1,4 @@
+import { isCalendarDate } from "../../shared/business-date.mjs";
 import { createHash } from "node:crypto";
 import Decimal from "decimal.js";
 import { z } from "zod";
@@ -8,9 +9,7 @@ const inputSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .refine(
-      (value) =>
-        !Number.isNaN(Date.parse(value)) &&
-        new Date(value).toISOString().slice(0, 10) === value,
+      isCalendarDate,
       "Invalid date",
     ),
   amount: z
@@ -42,7 +41,7 @@ export async function reversePayment(paymentId, body, user) {
     ]);
     const payment = (
       await c.query(
-        "SELECT *,((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date)::text AS today FROM payments WHERE id=$1 FOR UPDATE",
+        "SELECT *,business_today()::text AS today FROM payments WHERE id=$1 FOR UPDATE",
         [id],
       )
     ).rows[0];

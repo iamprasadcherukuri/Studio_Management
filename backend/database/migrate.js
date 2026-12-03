@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { backupDatabase } from "../scripts/backup.js";
-import { migrationVersions } from "./versions.js";
+import { migrationVersions, normalizeMigration } from "./versions.js";
 export async function migrate(client, schema = "studio", down = false) {
   if (!/^[a-z_][a-z0-9_]*$/.test(schema))
     throw new Error("Invalid migration schema");
@@ -50,6 +50,11 @@ export async function migrate(client, schema = "studio", down = false) {
         (row) => row.version,
       ),
     );
+    const firstMissing = versions.findIndex((version) => !applied.has(version));
+    if ([...applied].some((version) => !versions.includes(version)))
+      throw new Error("Unknown migration version present");
+    if (firstMissing >= 0 && versions.slice(firstMissing + 1).some((version) => applied.has(version)))
+      throw new Error("Migration history has a gap");
     const selected = down
       ? versions.filter((version) => applied.has(version)).slice(-1)
       : versions.filter((version) => !applied.has(version));
@@ -73,15 +78,11 @@ export async function migrate(client, schema = "studio", down = false) {
             "Rollback refused: feature or reversal records exist; preserve/export them before planning rollback",
           );
       }
-      await client.query(
-        await readFile(
-          new URL(
-            "./migrations/" + version + (down ? ".down.sql" : ".up.sql"),
-            import.meta.url,
-          ),
-          "utf8",
-        ),
+      const sql = await readFile(
+        new URL("./migrations/" + version + (down ? ".down.sql" : ".up.sql"), import.meta.url),
+        "utf8",
       );
+      await client.query(down ? sql : normalizeMigration(version, sql));
       if (down)
         await client.query("DELETE FROM schema_migrations WHERE version=$1", [
           version,

@@ -1,3 +1,4 @@
+import { migrationVersions } from "../database/versions.js";
 import "dotenv/config";
 import pg from "pg";
 import assert from "node:assert/strict";
@@ -21,7 +22,7 @@ try {
       [schema, "BASE TABLE"],
     )
   ).rows;
-  assert.equal(tables.length, 24);
+  assert.equal(tables.length, 25);
   assert.equal(
     (await client.query(`SELECT count(*)::int AS count FROM ${schema}.users`))
       .rows[0].count,
@@ -65,7 +66,7 @@ try {
         `SELECT count(*)::int AS count FROM ${schema}.schema_migrations`,
       )
     ).rows[0].count,
-    8,
+    migrationVersions.length,
   );
   assert.equal(
     (await client.query(`SELECT count(*)::int AS count FROM ${schema}.roles`))
@@ -73,7 +74,7 @@ try {
     2,
   );
   console.log(
-    "PASS: single-run installation creates all 24 tables and records migrations; repeat execution is blocked without modifying records.",
+    "PASS: single-run installation creates all 25 tables and records migrations; repeat execution is blocked without modifying records.",
   );
 } finally {
   await client.query("ROLLBACK");

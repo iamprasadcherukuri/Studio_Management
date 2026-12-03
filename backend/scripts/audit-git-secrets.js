@@ -1,8 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 const cwd = fileURLToPath(new URL("../../", import.meta.url));
-const patterns = [".env", "**/.env", "**/.env.*", "backups"];
-const tracked = spawnSync("git", ["ls-files", "--", ...patterns], {
+const sensitive = (name) =>
+  /(^|\/)(?:\.env(?:\..*)?|(?:backups?|node_modules|dist|build|coverage|tmp|temp|test-results|playwright-report|\.vercel|\.phase1-local)\/.*)$|\.(?:dump(?:\..*)?|backup|bak|sql\.gz|sql\.zip|log|tmp|zip|7z|tar(?:\.gz)?|tgz)$/i.test(name)
+  && !/(^|\/)\.env(?:\.[^/]+)?\.example$/i.test(name);
+const trackedOnly = process.argv.includes("--tracked-only");
+const tracked = spawnSync("git", ["-c", "core.quotePath=false", "ls-files"], {
   cwd,
   encoding: "utf8",
 });
@@ -10,33 +13,30 @@ if (tracked.status !== 0)
   throw new Error(
     "Cannot inspect Git tracking: " + (tracked.error?.code || tracked.status),
   );
-const history = spawnSync(
+const history = trackedOnly ? { status: 0, stdout: "" } : spawnSync(
   "git",
-  ["log", "--all", "--format=%H", "--name-only", "--", ...patterns],
+  ["-c", "core.quotePath=false", "log", "--all", "--format=%H", "--name-only"],
   { cwd, encoding: "utf8" },
 );
 if (history.status !== 0) throw new Error("Cannot inspect Git history");
 const files = new Set(
   history.stdout
     .split(/\r?\n/)
-    .filter((line) => line && !/^[0-9a-f]{40}$/.test(line)),
+    .filter(sensitive),
 );
-const commits = new Set(
-  history.stdout.split(/\r?\n/).filter((line) => /^[0-9a-f]{40}$/.test(line)),
-);
+const commits = history.stdout.split(/(?=^[0-9a-f]{40}$)/m)
+  .filter((commit) => commit.split(/\r?\n/).some(sensitive)).length;
+const trackedPaths = tracked.stdout.split(/\r?\n/).filter(sensitive);
 console.log(
   JSON.stringify(
     {
-      trackedSensitivePaths: tracked.stdout
-        .trim()
-        .split(/\r?\n/)
-        .filter(Boolean),
+      trackedSensitivePaths: trackedPaths,
       historicalSensitivePaths: [...files],
-      commitsToReview: commits.size,
+      commitsToReview: commits,
       historyChanged: false,
     },
     null,
     2,
   ),
 );
-if (tracked.stdout.trim() || files.size) process.exitCode = 1;
+if (trackedPaths.length || files.size) process.exitCode = 1;
