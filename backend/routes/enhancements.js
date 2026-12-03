@@ -11,6 +11,7 @@ import {
   receiptDetails,
 } from "../services/invoices.js";
 import {
+  equipmentAvailability,
   equipmentSelect,
   equipmentDetails,
   saveEquipment,
@@ -125,7 +126,7 @@ enhancements.get("/equipment", async (req, res) => {
       where +=
         key === "category"
           ? ` AND e.category=$${params.length}`
-          : ` AND (CASE WHEN e.status='Available' AND EXISTS(SELECT 1 FROM equipment_assignments a WHERE a.equipment_id=e.id AND a.status='Active' AND a.assigned_date<=business_today()) THEN 'Assigned' ELSE e.status END)=$${params.length}`;
+          : ` AND (${equipmentAvailability})=$${params.length}`;
     }
   await list(req, res, equipmentSelect, where, params);
 });

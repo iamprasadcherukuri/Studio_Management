@@ -346,6 +346,9 @@ try {
   let dash;
   try {
     dash = await request("/dashboard");
+    const featureSummary = await request("/feature-summary");
+    assert.equal(featureSummary.total_equipment, 0);
+    assert.deepEqual((await request("/equipment?status=Available")).data, []);
   } finally {
     await database.query("ALTER FUNCTION hidden_business_today() RENAME TO business_today");
   }

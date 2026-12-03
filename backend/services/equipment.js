@@ -1,10 +1,16 @@
 import Decimal from "decimal.js";
+import { businessTimeZone } from "../../shared/business-date.mjs";
 import { pool, transaction } from "../database/pool.js";
 import { fail } from "./records.js";
 import { audit } from "./invoices.js";
 import { validateRecordMasters } from "./master-values.js";
 import { lockScheduling } from "./scheduling.js";
-export const equipmentSelect = `SELECT e.*,CASE WHEN e.status='Available' AND EXISTS(SELECT 1 FROM equipment_assignments a WHERE a.equipment_id=e.id AND a.status='Active' AND a.assigned_date<=business_today()) THEN 'Assigned' ELSE e.status END AS availability FROM equipment e`;
+export const equipmentAvailability = `CASE WHEN e.status='Available' AND EXISTS(
+  SELECT 1 FROM equipment_assignments a
+  WHERE a.equipment_id=e.id AND a.status='Active'
+    AND a.assigned_date<=(statement_timestamp() AT TIME ZONE '${businessTimeZone}')::date
+) THEN 'Assigned' ELSE e.status END`;
+export const equipmentSelect = `SELECT e.*,${equipmentAvailability} AS availability FROM equipment e`;
 async function lockEquipment(c, id) {
   await lockScheduling(c);
   const row = (
