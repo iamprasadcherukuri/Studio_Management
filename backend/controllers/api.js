@@ -1,4 +1,4 @@
-import { isCalendarDate } from "../../shared/business-date.mjs";
+import { businessDate, isCalendarDate } from "../../shared/business-date.mjs";
 import { once } from "node:events";
 import { csvCell } from "../../shared/csv.mjs";
 import { Router } from "express";
@@ -255,6 +255,7 @@ api.get("/lookups", async (req, res) => {
   res.json(result);
 });
 api.get("/dashboard", async (req, res) => {
+  const today = businessDate();
   const metrics = (
     await pool.query(
       `WITH cash AS MATERIALIZED (
@@ -275,14 +276,16 @@ api.get("/dashboard", async (req, res) => {
          COALESCE((SELECT sum(amount) FROM payment_ledger WHERE date>=m AND date<m+interval '1 month'),0) AS revenue,
          COALESCE((SELECT sum(amount) FROM expenses WHERE date>=m AND date<m+interval '1 month'),0) AS expenses
        FROM generate_series(
-         date_trunc('month',business_today()::timestamp)-interval '5 months',
-         date_trunc('month',business_today()::timestamp), interval '1 month'
+         date_trunc('month',$1::date::timestamp)-interval '5 months',
+         date_trunc('month',$1::date::timestamp), interval '1 month'
        ) m ORDER BY m`,
+      [today],
     )
   ).rows;
   const bookings = (
     await pool.query(
-      "SELECT b.id,c.name AS customer_name,e.name AS event_type,b.event_date,b.location,b.status FROM bookings b JOIN customers c ON c.id=b.customer_id JOIN event_types e ON e.id=b.event_type_id WHERE event_date>=business_today() AND status IN ('confirmed','in progress') ORDER BY event_date LIMIT 6",
+      "SELECT b.id,c.name AS customer_name,e.name AS event_type,b.event_date,b.location,b.status FROM bookings b JOIN customers c ON c.id=b.customer_id JOIN event_types e ON e.id=b.event_type_id WHERE event_date>=$1::date AND status IN ('confirmed','in progress') ORDER BY event_date LIMIT 6",
+      [today],
     )
   ).rows;
   const recent = (

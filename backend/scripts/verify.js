@@ -341,7 +341,14 @@ try {
     method: "PUT",
     body: { ...expense, date: "2026-11-13", amount: 600 },
   });
-  const dash = await request("/dashboard");
+  // The dashboard must also load while the database is still on migration 008.
+  await database.query("ALTER FUNCTION business_today() RENAME TO hidden_business_today");
+  let dash;
+  try {
+    dash = await request("/dashboard");
+  } finally {
+    await database.query("ALTER FUNCTION hidden_business_today() RENAME TO business_today");
+  }
   assert.equal(dash.recent.find((row) => row.id === booking.id)?.mobile, customer.mobile);
   assert.equal(Number(dash.metrics.received), 7000);
   assert.equal(Number(dash.metrics.expenses), 600);
