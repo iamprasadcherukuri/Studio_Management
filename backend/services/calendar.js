@@ -27,7 +27,7 @@ export async function calendarEvents(start, end, role) {
 
   const { rows } = await pool.query(
     `WITH scheduled_bookings AS (
-       SELECT b.id,b.event_date,b.status,c.name AS customer,e.name AS event_type
+       SELECT b.id,b.event_date,b.status,b.location,c.name AS customer,e.name AS event_type
        FROM bookings b JOIN customers c ON c.id=b.customer_id
        JOIN event_types e ON e.id=b.event_type_id
        WHERE b.event_date >= $1::date AND b.event_date < $2::date
@@ -51,8 +51,11 @@ export async function calendarEvents(start, end, role) {
          AND (b.status<>'cancelled' OR a.actual_delivery IS NOT NULL)
        ${role === "admin" ? equipmentActivities : ""}
      )
-     SELECT id,category,title,status,start_date::text AS start,end_date::text AS end,booking_id,detail
-     FROM activities ORDER BY start_date,category,id`,
+     SELECT a.id,a.category,a.title,a.status,a.start_date::text AS start,
+            a.end_date::text AS end,a.booking_id,a.detail,b.location
+     FROM activities a
+     LEFT JOIN scheduled_bookings b ON b.id=a.booking_id AND a.category IN ('bookings','completed','cancelled')
+     ORDER BY a.start_date,a.category,a.id`,
     [start, end],
   );
   return rows;

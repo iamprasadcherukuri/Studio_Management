@@ -84,6 +84,20 @@
 .calendar-grid .fc-event:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .calendar-grid .fc-daygrid-event { border-radius: 5px; }
 .calendar-event-label { display: block; overflow: hidden; text-overflow: ellipsis; padding: 2px 5px; font-size: 12px; }
+.calendar-day-summary { margin-top: 18px; }
+.calendar-day-summary h3 { margin: 0 0 8px; font-size: 15px; }
+.calendar-day-summary ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.calendar-day-summary button {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+}
+.calendar-day-summary small { display: block; margin-top: 2px; }
+.calendar-day-marker { width: 8px; height: 8px; border-radius: 50%; }
 [data-theme="dark"] .studio-calendar {
   --calendar-line: #384a65;
   --calendar-tint: #22334b;

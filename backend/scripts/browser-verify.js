@@ -195,6 +195,12 @@ try {
   await page.getByLabel("Date", { exact: true }).fill("2026-12-12");
   const calendarView = page.getByLabel("Calendar view");
   const calendarEntry = page.locator(".fc-event").filter({ hasText: "Meera Rao" });
+  const daySummary = page.getByRole("region", { name: "Selected day" });
+  const dayBooking = daySummary.getByRole("button", { name: /Wedding · Meera Rao/ });
+  await expect(dayBooking).toBeVisible();
+  await dayBooking.click();
+  await expect(page.getByRole("dialog").getByText("Bluebell Hall")).toBeVisible();
+  await page.getByRole("button", { name: "Close dialog" }).click();
   for (const view of ["dayGridMonth", "dayGridWeek", "dayGridDay", "listWeek"]) {
     await calendarView.selectOption(view);
     await expect(calendarEntry.first()).toBeVisible();
@@ -204,7 +210,9 @@ try {
     getComputedStyle(chip).flexDirection), "row");
   await bookingCategory.uncheck();
   await expect(calendarEntry).toHaveCount(0);
+  await expect(daySummary.getByText("No visible events on this date.")).toBeVisible();
   await bookingCategory.check();
+  await expect(dayBooking).toBeVisible();
   await calendarEntry.first().click();
   await expect(page.getByRole("dialog").getByRole("link", { name: "View booking" })).toBeVisible();
   await page.getByRole("button", { name: "Close dialog" }).click();

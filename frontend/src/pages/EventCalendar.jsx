@@ -22,6 +22,13 @@ const categories = {
   maintenance: ["Equipment maintenance", "#475569"],
   cancelled: ["Cancelled bookings", "#b91c1c"],
 };
+const bookingCategories = ["bookings", "completed", "cancelled"];
+
+function activityTitle(activity) {
+  return bookingCategories.includes(activity.category)
+    ? `${activity.detail} · ${activity.title}`
+    : activity.title;
+}
 
 export default function EventCalendar({ user, Heading, ErrorBox, Modal }) {
   const calendar = useRef(null);
@@ -52,8 +59,10 @@ export default function EventCalendar({ user, Heading, ErrorBox, Modal }) {
     return () => controller.abort();
   }, [start, end, attempt]);
 
-  const events = rows.filter((row) => !hidden.includes(row.category)).map((row) => ({
-    ...row, allDay: true, interactive: true, backgroundColor: categories[row.category][1],
+  const visibleRows = rows.filter((row) => !hidden.includes(row.category));
+  const selectedActivities = visibleRows.filter((row) => row.start <= selected && selected < row.end);
+  const events = visibleRows.map((row) => ({
+    ...row, title: activityTitle(row), allDay: true, interactive: true, backgroundColor: categories[row.category][1],
     borderColor: categories[row.category][1], textColor: "#fff",
   }));
 
@@ -134,11 +143,33 @@ export default function EventCalendar({ user, Heading, ErrorBox, Modal }) {
             })}
           />
         </div>
+        <section className="calendar-day-summary" aria-label="Selected day">
+          <h3>{displayBusinessDate(selected, { weekday: "long", day: "numeric", month: "long" })}</h3>
+          {loading ? <p>Loading the selected day…</p> : error ? (
+            <p>Day details are unavailable.</p>
+          ) : selectedActivities.length ? (
+            <ul>
+              {selectedActivities.map((activity) => (
+                <li key={activity.id}>
+                  <button type="button" onClick={() => setEvent({ ...activity, title: activityTitle(activity) })}>
+                    <span className="calendar-day-marker" style={{ backgroundColor: categories[activity.category][1] }} aria-hidden="true" />
+                    <span>
+                      <strong>{activityTitle(activity)}</strong>
+                      <small>{categories[activity.category][0]} · {activity.status}</small>
+                    </span>
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : <p>No visible events on this date.</p>}
+        </section>
       </section>
       {event && (
         <Modal title={event.title} close={() => setEvent(null)}>
           <p>{categories[event.category][0]} · {displayBusinessDate(event.start)}</p>
-          <p>{event.detail} · {event.status}</p>
+          <p>{bookingCategories.includes(event.category) ? event.status : `${event.detail} · ${event.status}`}</p>
+          {event.location && <p>{event.location}</p>}
           <div className="modal-footer">
             {event.booking_id && <Link to={`/bookings?booking=${event.booking_id}`}>View booking</Link>}
             {event.category === "albums" && <Link to="/albums">View albums</Link>}
