@@ -342,6 +342,7 @@ try {
     body: { ...expense, date: "2026-11-13", amount: 600 },
   });
   const dash = await request("/dashboard");
+  assert.equal(dash.recent.find((row) => row.id === booking.id)?.mobile, customer.mobile);
   assert.equal(Number(dash.metrics.received), 7000);
   assert.equal(Number(dash.metrics.expenses), 600);
   assert.equal(Number(dash.metrics.pending), 3000);
@@ -436,6 +437,10 @@ try {
     })
   ).token;
   await request("/customers", { auth: staffToken });
+  const staffDashboard = await request("/dashboard", { auth: staffToken });
+  const recentBooking = staffDashboard.recent.find((row) => row.id === booking.id);
+  assert.equal(recentBooking?.mobile, customer.mobile);
+  assert.equal(Object.hasOwn(recentBooking, "agreed_amount"), false);
   await request("/albums", { auth: staffToken });
   for (const path of ["/payments", "/expenses", "/reports", "/users"])
     await request(path, { auth: staffToken, status: 403 });

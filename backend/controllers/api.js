@@ -287,7 +287,7 @@ api.get("/dashboard", async (req, res) => {
   ).rows;
   const recent = (
     await pool.query(
-      "SELECT b.id,c.name AS customer_name,b.event_date,b.agreed_amount,b.status FROM bookings b JOIN customers c ON c.id=b.customer_id ORDER BY b.id DESC LIMIT 5",
+      "SELECT b.id,c.name AS customer_name,c.mobile,b.event_date,b.agreed_amount,b.status FROM bookings b JOIN customers c ON c.id=b.customer_id ORDER BY b.id DESC LIMIT 5",
     )
   ).rows;
   const albums = (

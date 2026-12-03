@@ -189,8 +189,8 @@ export default function Dashboard({ user, Heading, Empty, ErrorBox, Table, featu
               rows={data.recent}
               keys={
                 isAdmin
-                  ? ["customer_name", "event_date", "agreed_amount", "status"]
-                  : ["customer_name", "event_date", "status"]
+                  ? ["customer_name", "mobile", "event_date", "agreed_amount", "status"]
+                  : ["customer_name", "mobile", "event_date", "status"]
               }
             />
           ) : (
