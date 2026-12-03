@@ -1,4 +1,23 @@
 @import "tailwindcss";
+.booking-advance {
+  min-width: 0;
+  margin-top: 16px;
+  border: 1px solid #dbe5f2;
+  border-radius: 8px;
+  padding: 12px;
+}
+.booking-advance legend { font-weight: 600; padding-inline: 5px; }
+.booking-advance-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.booking-advance-totals dt { font-size: 12px; }
+.booking-advance-totals dd { margin: 2px 0 0; font-weight: 650; }
+.booking-advance .booking-advance-toggle { flex-direction: row; align-items: center; margin-bottom: 6px; }
+.booking-advance-toggle input { width: auto; }
+[data-theme="dark"] .booking-advance { border-color: #364761; }
 .receipt-logo-upload {
   display: flex;
   gap: 15px;

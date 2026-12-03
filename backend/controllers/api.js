@@ -10,10 +10,10 @@ import { timingSafeEqual, randomBytes } from "node:crypto";
 import { pool, transaction } from "../database/pool.js";
 import { config } from "../config/env.js";
 import { auth, admin } from "../middleware/auth.js";
-import { parse, passwordInput } from "../services/validation.js";
+import { parse, parseAdvancePayment, passwordInput } from "../services/validation.js";
 import { setUserStatus } from "../services/user-status.js";
 import { databaseReady } from "../services/readiness.js";
-import { cancelBooking, definitions, writeRecord, fail, packageIsActive } from "../services/records.js";
+import { cancelBooking, createBookingWithAdvance, definitions, writeRecord, fail, packageIsActive } from "../services/records.js";
 import { studioSettings, saveStudioSettings } from "../services/branding.js";
 import { masterOptions } from "../services/master-values.js";
 import {
@@ -171,7 +171,7 @@ api.get("/bookings/:id", async (req, res) => {
     throw fail("Invalid booking ID");
   const def = definitions.bookings;
   const { rows } = await pool.query(
-    `SELECT ${def.select},c.mobile AS customer_mobile,c.email AS customer_email,EXISTS(SELECT 1 FROM invoices i WHERE i.booking_id=t.id AND i.status='Issued') AS has_active_invoice,ARRAY(SELECT s.name FROM booking_staff bs JOIN staff s ON s.id=bs.staff_id WHERE bs.booking_id=t.id ORDER BY s.name,s.id) AS staff_names FROM bookings t ${def.join} WHERE t.id=$1`,
+    `SELECT ${def.select},c.mobile AS customer_mobile,c.email AS customer_email,EXISTS(SELECT 1 FROM invoices i WHERE i.booking_id=t.id AND i.status='Issued') AS has_active_invoice,ARRAY(SELECT s.name FROM booking_staff bs JOIN staff s ON s.id=bs.staff_id WHERE bs.booking_id=t.id ORDER BY s.name,s.id) AS staff_names FROM bookings t ${def.join} ${def.selectJoin} WHERE t.id=$1`,
     [req.params.id],
   );
   if (!rows[0]) throw fail("Booking not found", 404);
@@ -329,7 +329,7 @@ api.get("/customers/:id/history", async (req, res) => {
   )
     throw fail("Invalid customer ID");
   const { rows } = await pool.query(
-    `SELECT ${definitions.bookings.select} FROM bookings t ${definitions.bookings.join} WHERE t.customer_id=$1 ORDER BY t.event_date DESC`,
+    `SELECT ${definitions.bookings.select} FROM bookings t ${definitions.bookings.join} ${definitions.bookings.selectJoin} WHERE t.customer_id=$1 ORDER BY t.event_date DESC`,
     [req.params.id],
   );
   res.json(rows);
@@ -618,29 +618,35 @@ for (const [kind, def] of Object.entries(definitions)) {
         params.push(req.query[key]);
         where += ` AND t.${dateField}${op}$${params.length}`;
       }
-    const base = `FROM ${def.table} t ${def.join || ""} ${where}`;
-    const count = await pool.query(`SELECT count(*) ${base}`, params);
+    const base = `FROM ${def.table} t ${def.join || ""}`;
+    const count = await pool.query(`SELECT count(*) ${base} ${where}`, params);
     const { rows } = await pool.query(
-      `SELECT ${def.select} ${base} ORDER BY t.id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      `SELECT ${def.select} ${base} ${def.selectJoin || ""} ${where} ORDER BY t.id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, limit, (page - 1) * limit],
     );
     res.json({ data: rows, total: Number(count.rows[0].count), page, limit });
   });
-  api.post("/" + kind, permission, async (req, res) =>
-    res
-      .status(201)
-      .json(await writeRecord(kind, parse(kind, req.body), req.user)),
-  );
+  api.post("/" + kind, permission, async (req, res) => {
+    const data = parse(kind, req.body);
+    if (kind === "bookings" && req.body.advance_payment != null) {
+      if (req.user.role !== "admin") throw fail("Administrator access required to collect payments", 403);
+      const advance = parseAdvancePayment(req.body.advance_payment);
+      return res.status(201).json(await createBookingWithAdvance(data, advance, req.user));
+    }
+    res.status(201).json(await writeRecord(kind, data, req.user));
+  });
   if (kind !== "payments")
     api.put("/" + kind, permission, async (req, res) => {
       throw fail("Record ID required");
     });
   if (kind !== "payments")
-    api.put("/" + kind + "/:id", permission, async (req, res) =>
+    api.put("/" + kind + "/:id", permission, async (req, res) => {
+      if (kind === "bookings" && req.body?.advance_payment != null)
+        throw fail("Advance collection is only available when creating a booking");
       res.json(
         await writeRecord(kind, parse(kind, req.body), req.user, req.params.id),
-      ),
-    );
+      );
+    });
   if (["customers", "expenses", "packages", "staff"].includes(kind))
     api.delete("/" + kind + "/:id", admin, async (req, res) => {
       await transaction(async (c) => {

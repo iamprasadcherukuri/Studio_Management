@@ -47,6 +47,7 @@ export default function BookingInformation({
         ["Agreed amount", money(booking.agreed_amount)],
         ["Net payments received", money(booking.paid)],
         ["Outstanding balance", money(booking.outstanding)],
+        ["Payment status", booking.payment_status],
         ["Assigned staff", booking.staff_names?.join(", ")],
         ["Notes", booking.notes],
       ]

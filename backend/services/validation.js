@@ -210,3 +210,8 @@ export const schemas = {
 export function parse(kind, data) {
   return schemas[kind].parse(data);
 }
+
+const advancePayment = schemas.payments.pick({
+  date: true, amount: true, method: true, reference: true, remarks: true, idempotency_key: true,
+});
+export const parseAdvancePayment = (data) => advancePayment.parse(data);

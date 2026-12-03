@@ -5,6 +5,7 @@ import CustomerSearchSelect from "./components/CustomerSearchSelect";
 import SettingsSection from "./components/SettingsSection";
 import BookingInformation from "./components/BookingInformation";
 import PaymentDiscountPreview from "./components/PaymentDiscountPreview";
+import BookingAdvance from "./components/BookingAdvance";
 import { formatMoney } from "./services/money";
 import MasterManagement from "./pages/MasterManagement";
 import {
@@ -120,6 +121,7 @@ const columns = {
     "agreed_amount",
     "paid",
     "outstanding",
+    "payment_status",
     "status",
   ],
   payments: [
@@ -1119,6 +1121,7 @@ function Records({
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
+    [advanceReceipt, setAdvanceReceipt] = useState(null),
     [editing, setEditing] = useState(null),
     [value, setValue] = useState({}),
     [saving, setSaving] = useState(false),
@@ -1180,6 +1183,7 @@ function Records({
     if (kind === "expenses") fetchLookups();
   }, [kind]);
   function start(row) {
+    setAdvanceReceipt(null);
     setDuplicates([]);
     setError("");
     setNotice("");
@@ -1257,6 +1261,10 @@ function Records({
         const { data } = await api.post("/" + kind, value);
         if (kind === "users") setCredentials(data);
         if (kind === "payments") receiptNumber = data.receipt_number;
+        if (kind === "bookings" && data.advance_payment) {
+          receiptNumber = data.advance_payment.receipt_number;
+          setAdvanceReceipt(data.advance_payment);
+        }
       }
       setEditing(null);
       setNotice(
@@ -1370,6 +1378,7 @@ function Records({
         <div className="notice success" role="status">
           <Check size={17} />
           {notice}
+          {advanceReceipt && <ReceiptPdfButton payment={advanceReceipt} ui={featureUi} />}
         </div>
       )}
       <section className={embedded ? "" : "card records-card"}>
@@ -1646,14 +1655,17 @@ function Records({
                 }}>{editing.id ? "Save anyway" : "Create separate customer"}</button>
               </section>
             )}
+            {kind === "bookings" && !editing.id && user.role === "admin" && (
+              <BookingAdvance
+                booking={value}
+                onChange={(advance_payment) => setValue((current) => ({ ...current, advance_payment }))}
+                methods={(lookups.master_values || []).filter((option) => option.entity_code === "PAYMENT_TYPE")}
+              />
+            )}
             {kind === "bookings" && (
               <p className="help-text">
-                Record advances separately in Payments after saving this
-                booking. Enter the original total and choose a percentage or
-                fixed discount. The final agreed amount is calculated once and
-                remains the booking's payment limit. Granted payment discounts
-                are preserved separately and are never removed by this booking
-                discount.
+                The agreed amount reflects the booking discount. Any discounts
+                granted with earlier payments remain part of the total discount.
               </p>
             )}
             {kind === "payments" && (
@@ -2000,6 +2012,7 @@ function Records({
                   "agreed_amount",
                   "paid",
                   "outstanding",
+                  "payment_status",
                   "status",
                 ]}
               />

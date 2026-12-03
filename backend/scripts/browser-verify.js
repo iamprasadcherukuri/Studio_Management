@@ -562,6 +562,28 @@ try {
   ).toBeVisible();
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   await expect(page).toHaveURL(/\/bookings$/);
+  await page.getByRole("button", { name: "Add booking" }).click();
+  await expect(page.getByRole("button", { name: "Close dialog" })).toBeFocused();
+  await page.getByRole("combobox", { name: "Search Customer" }).fill("Suresh");
+  await page.getByRole("option", { name: /Suresh Reddy/ }).click();
+  await page.getByLabel("Event type").selectOption({ label: "Wedding" });
+  await page.getByLabel("Event date").fill("2026-12-28");
+  await page.getByLabel("Event location").fill("Advance test venue");
+  await page.getByLabel("Total booking amount").fill("1000");
+  await page.getByLabel("Booking discount type").selectOption("PERCENTAGE");
+  await page.getByLabel("Booking discount value").fill("10");
+  await page.getByRole("checkbox", { name: "Collect advance payment" }).check();
+  await page.getByLabel("Advance amount").fill("400");
+  await page.getByLabel("Payment mode").selectOption("UPI");
+  await page.getByLabel("Reference number").fill("BROWSER-ADV");
+  await page.getByLabel("Remarks", { exact: true }).fill("Received at booking");
+  const summary = page.getByRole("group", { name: "Payment summary" });
+  await expect(summary.getByText(/₹\s*500\.00/)).toBeVisible();
+  await page.getByRole("button", { name: "Save booking" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "Suresh Reddy" })).toContainText("Partially Paid");
+  await page.getByRole("button", { name: "Download receipt PDF" }).click();
+  await expect(page.locator("iframe.pdf-preview")).toBeVisible();
+  await page.getByRole("button", { name: "Close dialog" }).click();
   await nav("Dashboard");
   await expect(page.getByText("Money in, money out")).toBeVisible();
   await mkdir(new URL("../../test-results/", import.meta.url), {

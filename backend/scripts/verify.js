@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import pg from "pg";
+import { businessDate } from "../../shared/business-date.mjs";
 const schema = "studio_test_" + randomBytes(6).toString("hex");
 assert.match(schema, /^studio_test_[a-f0-9]{12}$/);
 const database = new pg.Client({ connectionString: process.env.DATABASE_URL });
@@ -530,6 +531,79 @@ try {
       body: { email: account.email, password },
     })
   ).token;
+  const postingDate = businessDate();
+  const reportPath = `/reports?type=receipts&from=${postingDate}&to=${postingDate}`;
+  const draft = {
+    customer_id: customer.id,
+    event_type_id: lookups.event_types[0].id,
+    event_date: "2026-12-29",
+    location: "Advance workflow",
+    total_amount: 1000,
+    booking_discount_type: "PERCENTAGE",
+    booking_discount_value: 10,
+    status: "confirmed",
+    staff_ids: [staff.id],
+    advance_payment: {
+      amount: 400, method: "UPI", date: postingDate, reference: "VERIFY-ADV",
+      remarks: "Booking advance", idempotency_key: randomUUID(),
+    },
+  };
+  const submitAdvance = (body, status = 201, auth = token) =>
+    request("/bookings", { method: "POST", body, status, auth });
+  const counts = async () => (await database.query(
+    "SELECT (SELECT count(*) FROM bookings) AS bookings,(SELECT count(*) FROM payments) AS payments,(SELECT count(*) FROM audit_logs) AS audits",
+  )).rows[0];
+  const beforeAdvance = await counts();
+  const receivedBeforeAdvance = Number((await request("/dashboard")).metrics.received);
+  await submitAdvance(draft, 403, staffToken);
+  await submitAdvance({ ...draft, advance_payment: { ...draft.advance_payment, amount: 900.01 } }, 400);
+  await submitAdvance({ ...draft, advance_payment: { ...draft.advance_payment, method: "Unsupported mode" } }, 400);
+  assert.deepEqual(await counts(), beforeAdvance);
+  await database.query("ALTER TABLE payments ADD CONSTRAINT test_fail_receipt CHECK(receipt_snapshot IS NULL) NOT VALID");
+  try {
+    await submitAdvance(draft, 400);
+    assert.deepEqual(await counts(), beforeAdvance);
+  } finally {
+    await database.query("ALTER TABLE payments DROP CONSTRAINT test_fail_receipt");
+  }
+  const [withAdvance, retry] = await Promise.all([submitAdvance(draft), submitAdvance(draft)]);
+  assert.equal(withAdvance.id, retry.id);
+  assert.deepEqual(withAdvance.advance_payment, retry.advance_payment);
+  assert.match(withAdvance.advance_payment.receipt_number, /^REC-/);
+  assert.equal(withAdvance.discount_amount, "100.00");
+  assert.equal(withAdvance.agreed_amount, "900.00");
+  assert.equal(withAdvance.paid, "400.00");
+  assert.equal(withAdvance.outstanding, "500.00");
+  assert.equal(withAdvance.payment_status, "Partially Paid");
+  assert.deepEqual(withAdvance.staff_ids, [staff.id]);
+  const afterAdvance = await counts();
+  assert.equal(Number(afterAdvance.bookings), Number(beforeAdvance.bookings) + 1);
+  assert.equal(Number(afterAdvance.payments), Number(beforeAdvance.payments) + 1);
+  await submitAdvance({ ...draft, location: "Changed details" }, 409);
+  assert.deepEqual(await counts(), afterAdvance);
+  const paymentId = withAdvance.advance_payment.id;
+  const advanceReceipt = await request(`/payments/${paymentId}/receipt`);
+  assert.equal(advanceReceipt.current_payment, "400.00");
+  assert.equal(advanceReceipt.balance_due, "500.00");
+  assert.equal(advanceReceipt.payment_type, "Advance");
+  assert.equal(advanceReceipt.reference, "VERIFY-ADV");
+  assert.equal(advanceReceipt.remarks, "Booking advance");
+  assert.equal(Number((await request("/dashboard")).metrics.received), receivedBeforeAdvance + 400);
+  assert.ok((await request(reportPath)).data.some((row) => row.payment_id === paymentId && Number(row.amount) === 400));
+  assert.equal((await request(`/customers/${customer.id}/history`)).find((row) => row.id === withAdvance.id).paid, "400.00");
+  await request(`/payments/${paymentId}/reversals`, {
+    method: "POST", status: 201,
+    body: { date: postingDate, amount: 400, reason: "Verification refund", idempotency_key: randomUUID() },
+  });
+  assert.equal((await request(`/bookings/${withAdvance.id}`)).payment_status, "Unpaid");
+  assert.equal((await request(`/payments/${paymentId}/receipt`)).current_payment, "400.00");
+  const settled = await submitAdvance({
+    ...draft, advance_payment: { ...draft.advance_payment, amount: 900, idempotency_key: randomUUID() },
+  });
+  assert.equal(settled.payment_status, "Fully Paid");
+  assert.equal(settled.outstanding, "0.00");
+  const unpaid = await submitAdvance({ ...draft, advance_payment: undefined }, 201, staffToken);
+  assert.equal((await request(`/bookings/${unpaid.id}`)).payment_status, "Unpaid");
   await request("/users/" + account.id, {
     method: "PATCH",
     body: { active: false },
