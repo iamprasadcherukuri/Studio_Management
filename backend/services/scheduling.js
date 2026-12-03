@@ -1,3 +1,5 @@
+import { businessDate } from "../../shared/business-date.mjs";
+
 const bad = (message, status = 409) =>
   Object.assign(new Error(message), { status });
 export async function lockScheduling(c) {
@@ -14,11 +16,7 @@ export async function updateBookingReservations(c, old, next, user) {
     )
   ).rows;
   if (!assignments.length) return;
-  const today = (
-    await c.query(
-      "SELECT business_today()::text today",
-    )
-  ).rows[0].today;
+  const today = businessDate();
   if (assignments.some((a) => a.assigned_date <= today))
     throw bad(
       next.status === "cancelled"

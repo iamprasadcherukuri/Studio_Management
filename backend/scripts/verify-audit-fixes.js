@@ -635,22 +635,17 @@ try {
   checks.push(
     "P01 concurrent rescheduling and assignment serialize without overlaps or deadlock",
   );
-  await call(`/bookings/${schedulingBook.id}`, "PUT", {
-    ...bookData,
-    total_amount: "1000",
-    discount_type: "NONE",
-    discount_value: 0,
-    event_date: dates.later,
-    status: "cancelled",
-  });
-  await call(`/bookings/${schedulingBook.id}`, "PUT", {
-    ...bookData,
-    total_amount: "1000",
-    discount_type: "NONE",
-    discount_value: 0,
-    event_date: dates.later,
-    status: "cancelled",
-  });
+  const cancellationPath = `/bookings/${schedulingBook.id}/cancel`;
+  const cancelledBooking = await call(cancellationPath, "POST");
+  assert.equal(cancelledBooking.status, "cancelled");
+  assert.equal(cancelledBooking.event_date, dates.later);
+  assert.equal(cancelledBooking.agreed_amount, "1000.00");
+  assert.deepEqual(await call(cancellationPath, "POST"), cancelledBooking);
+  const cancellationAudit = await c.query(
+    "SELECT count(*)::int AS count FROM audit_logs WHERE action='cancel_booking' AND entity_id=$1",
+    [schedulingBook.id],
+  );
+  assert.equal(cancellationAudit.rows[0].count, 1);
   moved = (
     await c.query("SELECT * FROM equipment_assignments WHERE id=$1", [
       assignment.id,
@@ -705,6 +700,7 @@ try {
     },
     201,
   );
+  await call(`/bookings/${priceRace.id}/cancel`, "POST", undefined, 400);
   await call(
     `/bookings/${priceRace.id}`,
     "PUT",

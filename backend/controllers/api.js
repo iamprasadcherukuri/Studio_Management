@@ -12,7 +12,7 @@ import { auth, admin } from "../middleware/auth.js";
 import { parse, passwordInput } from "../services/validation.js";
 import { setUserStatus } from "../services/user-status.js";
 import { databaseReady } from "../services/readiness.js";
-import { definitions, writeRecord, fail } from "../services/records.js";
+import { cancelBooking, definitions, writeRecord, fail, packageIsActive } from "../services/records.js";
 import { studioSettings, saveStudioSettings } from "../services/branding.js";
 import { masterOptions } from "../services/master-values.js";
 import {
@@ -151,6 +151,12 @@ api.get("/bookings/search", async (req, res) => {
   );
   res.set("Cache-Control", "no-store").json({ data: rows });
 });
+api.post("/bookings/:id/cancel", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!/^[1-9][0-9]{0,9}$/.test(req.params.id) || id > 2147483647)
+    throw fail("Invalid booking ID");
+  res.json(await cancelBooking(id, req.user));
+});
 api.get("/bookings/:id", async (req, res) => {
   if (
     !/^[1-9][0-9]{0,9}$/.test(req.params.id) ||
@@ -243,7 +249,7 @@ api.get("/lookups", async (req, res) => {
       "SELECT b.id,c.name || ' · ' || e.name || ' · #' || b.id AS name FROM bookings b JOIN customers c ON c.id=b.customer_id JOIN event_types e ON e.id=b.event_type_id ORDER BY b.id DESC",
     event_types:
       "SELECT v.legacy_event_type_id AS id,v.value_name AS name FROM master_entity_value v JOIN master_entity e USING(entity_id) WHERE e.entity_code='EVENT_TYPE' AND e.is_active AND v.is_active ORDER BY v.display_order,v.entity_value_id",
-    packages: "SELECT * FROM packages WHERE active ORDER BY name",
+    packages: `SELECT p.* FROM packages p WHERE ${packageIsActive} ORDER BY name`,
     staff:
       "SELECT id,user_id,name,mobile,active FROM staff WHERE active=true ORDER BY name",
   }))

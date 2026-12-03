@@ -1128,6 +1128,7 @@ function Records({
     [reversalForm, setReversalForm] = useState({}),
     [reversalRows, setReversalRows] = useState([]),
     [confirm, setConfirm] = useState(null),
+    [cancellingBooking, setCancellingBooking] = useState(null),
     [duplicates, setDuplicates] = useState([]);
   const submission = useRef(false);
   const title = kind[0].toUpperCase() + kind.slice(1);
@@ -1282,6 +1283,20 @@ function Records({
       setSaving(false);
     }
   }
+  async function cancelSelectedBooking() {
+    setSaving(true);
+    setError("");
+    try {
+      await api.post(`/bookings/${cancellingBooking.id}/cancel`);
+      setCancellingBooking(null);
+      setNotice("Booking cancelled.");
+      load();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setSaving(false);
+    }
+  }
   async function history(r) {
     setError("");
     try {
@@ -1432,6 +1447,15 @@ function Records({
             keys={columns[kind]}
             actions={(r) => (
               <>
+                {kind === "bookings" && r.status !== "cancelled" && (
+                  <button className="text-link" onClick={() => {
+                    setError("");
+                    setNotice("");
+                    setCancellingBooking(r);
+                  }}>
+                    Cancel booking
+                  </button>
+                )}
                 {kind === "customers" && (
                   <button className="text-link" onClick={() => history(r)}>
                     History
@@ -1874,6 +1898,22 @@ function Records({
               </button>
             </div>
           </form>
+        </Modal>
+      )}
+      {cancellingBooking && (
+        <Modal title="Cancel booking?" close={() => {
+          if (!saving) setCancellingBooking(null);
+        }}>
+          <p>
+            Cancel the booking for {cancellingBooking.customer_name} on {date(cancellingBooking.event_date)}? The booking stays in your records. Future equipment reservations for this booking will be released.
+          </p>
+          <ErrorBox error={error} />
+          <div className="modal-footer">
+            <button disabled={saving} onClick={() => setCancellingBooking(null)}>Keep booking</button>
+            <button className="danger-button" disabled={saving} onClick={cancelSelectedBooking}>
+              {saving ? "Cancelling…" : "Confirm cancellation"}
+            </button>
+          </div>
         </Modal>
       )}
       {confirm && (

@@ -341,15 +341,33 @@ try {
     method: "PUT",
     body: { ...expense, date: "2026-11-13", amount: 600 },
   });
-  // The dashboard must also load while the database is still on migration 008.
+  // The dashboard and booking form must also work without these migration 009 objects.
   await database.query("ALTER FUNCTION business_today() RENAME TO hidden_business_today");
+  await database.query("ALTER TABLE packages RENAME COLUMN active TO hidden_active");
   let dash;
   try {
     dash = await request("/dashboard");
     const featureSummary = await request("/feature-summary");
     assert.equal(featureSummary.total_equipment, 0);
     assert.deepEqual((await request("/equipment?status=Available")).data, []);
+    assert.ok((await request("/lookups?compact=1")).packages.some((row) => row.id === pkg.id));
+    const bookingBody = {
+      customer_id: customer.id,
+      event_type_id: lookups.event_types[0].id,
+      package_id: pkg.id,
+      event_date: "2026-11-15",
+      location: "Compatibility fixture",
+      agreed_amount: 1000,
+      status: "confirmed",
+    };
+    const fixture = await request("/bookings", { method: "POST", body: bookingBody, status: 201 });
+    const cancelled = await request(`/bookings/${fixture.id}`, {
+      method: "PUT",
+      body: { ...bookingBody, status: "cancelled" },
+    });
+    assert.equal(cancelled.status, "cancelled");
   } finally {
+    await database.query("ALTER TABLE packages RENAME COLUMN hidden_active TO active");
     await database.query("ALTER FUNCTION hidden_business_today() RENAME TO business_today");
   }
   assert.equal(dash.recent.find((row) => row.id === booking.id)?.mobile, customer.mobile);

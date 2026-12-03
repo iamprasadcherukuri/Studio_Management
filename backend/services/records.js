@@ -6,6 +6,9 @@ import { createHash } from "node:crypto";
 import Decimal from "decimal.js";
 import { validateRecordMasters } from "./master-values.js";
 import { paymentDiscount } from "./payment-discount.js";
+
+// Existing packages are active by default on databases predating migration 009.
+export const packageIsActive = "coalesce((to_jsonb(p)->>'active')::boolean,true)";
 export const definitions = {
   customers: {
     table: "customers",
@@ -44,6 +47,38 @@ export const definitions = {
 export function fail(message, status = 400) {
   return Object.assign(new Error(message), { status });
 }
+function requireNoNetPayments(paid) {
+  if (new Decimal(paid).gt(0))
+    throw fail("A paid booking cannot be cancelled; resolve its payments first");
+}
+
+export async function cancelBooking(id, user) {
+  return transaction(async (client) => {
+    await lockScheduling(client);
+    const { rows: [booking] } = await client.query(
+      "SELECT * FROM bookings WHERE id=$1 FOR UPDATE",
+      [id],
+    );
+    if (!booking) throw fail("Record not found", 404);
+    if (booking.status === "cancelled") return booking;
+    const { rows: [{ paid }] } = await client.query(
+      "SELECT COALESCE(sum(amount),0) AS paid FROM payment_ledger WHERE booking_id=$1",
+      [id],
+    );
+    requireNoNetPayments(paid);
+    await updateBookingReservations(client, booking, { ...booking, status: "cancelled" }, user);
+    const { rows: [cancelled] } = await client.query(
+      "UPDATE bookings SET status='cancelled',updated_at=now() WHERE id=$1 RETURNING *",
+      [id],
+    );
+    await client.query(
+      "INSERT INTO audit_logs(user_id,action,entity,entity_id,details) VALUES($1,'cancel_booking','bookings',$2,$3)",
+      [user.id, id, { previous_status: booking.status, new_status: "cancelled" }],
+    );
+    return cancelled;
+  });
+}
+
 export async function writeRecord(kind, data, user, recordId) {
   const result = await transaction(async (client) => {
     const table = definitions[kind].table;
@@ -113,7 +148,10 @@ export async function writeRecord(kind, data, user, recordId) {
           ).rows[0].amount
         : 0;
       if (values.package_id && values.package_id !== old?.package_id) {
-        const { rows } = await client.query("SELECT active FROM packages WHERE id=$1 FOR SHARE", [values.package_id]);
+        const { rows } = await client.query(
+          `SELECT ${packageIsActive} AS active FROM packages p WHERE id=$1 FOR SHARE`,
+          [values.package_id],
+        );
         if (!rows[0]?.active) throw fail("Choose an active package");
       }
       if (staff_ids?.length) {
@@ -238,10 +276,7 @@ export async function writeRecord(kind, data, user, recordId) {
       );
       if (new Decimal(values.agreed_amount).lt(rows[0].paid))
         throw fail("Agreed amount cannot be below payments already received");
-      if (data.status === "cancelled" && Number(rows[0].paid) > 0)
-        throw fail(
-          "A paid booking cannot be cancelled; resolve its payments first",
-        );
+      if (data.status === "cancelled") requireNoNetPayments(rows[0].paid);
     }
     const previous = recordId
       ? (
