@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { Check, ChevronRight, Pencil, Plus, Search } from "lucide-react";
+import "./master-management.css";
 import { api, message } from "../services/api";
 import { masterCode } from "../../../shared/master-code.mjs";
 export default function MasterManagement({
@@ -8,13 +10,14 @@ export default function MasterManagement({
   const [entities, setEntities] = useState([]),
     [selected, setSelected] = useState(""),
     [rows, setRows] = useState([]),
-    [summary, setSummary] = useState({}),
     [entitySearch, setEntitySearch] = useState(""),
     [search, setSearch] = useState(""),
     [status, setStatus] = useState("all"),
     [page, setPage] = useState(1),
     [total, setTotal] = useState(0),
+    [loadingEntities, setLoadingEntities] = useState(true),
     [loading, setLoading] = useState(false),
+    [confirm, setConfirm] = useState(null),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [form, setForm] = useState(null),
@@ -25,15 +28,14 @@ export default function MasterManagement({
   const entity = entities.find((e) => String(e.entity_id) === String(selected));
   useEffect(() => {
     let alive = true;
+    setLoadingEntities(true);
     const timer = setTimeout(async () => {
-      setLoading(true);
       try {
         const { data } = await api.get("/master/entities", {
           params: { search: entitySearch, page: entityPage, limit: 100 },
         });
         if (alive) {
           setEntities(data.data);
-          setSummary(data.summary || {});
           setEntityTotal(data.total);
           setSelected((previous) =>
             data.data.some((e) => String(e.entity_id) === String(previous))
@@ -44,7 +46,7 @@ export default function MasterManagement({
       } catch (e) {
         if (alive) setError(message(e));
       } finally {
-        if (alive) setLoading(false);
+        if (alive) setLoadingEntities(false);
       }
     }, 180);
     return () => {
@@ -55,9 +57,13 @@ export default function MasterManagement({
   useEffect(() => {
     let alive = true;
     setRows([]);
-    if (!selected) return;
+    if (!selected) {
+      setLoading(false);
+      setTotal(0);
+      return;
+    }
+    setLoading(true);
     const timer = setTimeout(async () => {
-      setLoading(true);
       try {
         const { data } = await api.get(`/master/entities/${selected}/values`, {
           params: { search, status, page, limit: 20 },
@@ -77,6 +83,14 @@ export default function MasterManagement({
       clearTimeout(timer);
     };
   }, [selected, search, status, page, revision]);
+  function selectEntity(id) {
+    setSelected(id);
+    setSearch("");
+    setStatus("all");
+    setPage(1);
+    setError("");
+    setNotice("");
+  }
   function start(kind, row) {
     setError("");
     setNotice("");
@@ -117,10 +131,13 @@ export default function MasterManagement({
       });
       if (isEntity) {
         setSelected(data.entity_id);
-        setEntitySearch(form.name);
+        setEntitySearch("");
+        setPage(1);
+        setSearch("");
+        setStatus("all");
         setEntityPage(1);
       }
-      setNotice("Master saved. Saved transaction values are preserved.");
+      setNotice(form.id ? "Changes saved." : `${form.name} added.`);
       setForm(null);
       setRevision((n) => n + 1);
     } catch (e) {
@@ -138,7 +155,8 @@ export default function MasterManagement({
         `/master/${kind === "entity" ? "entities" : "values"}/${row[kind === "entity" ? "entity_id" : "entity_value_id"]}/status`,
         { is_active: !row.is_active },
       );
-      setNotice("Status updated. Existing records retain their saved choices.");
+      setConfirm(null);
+      setNotice(`${row.entity_name || row.value_name} ${row.is_active ? "deactivated" : "activated"}.`);
       setRevision((n) => n + 1);
     } catch (e) {
       setError(message(e));
@@ -146,190 +164,125 @@ export default function MasterManagement({
       setBusy(false);
     }
   }
+  function changeStatus(kind, row) {
+    setError("");
+    setNotice("");
+    if (row.is_active) setConfirm({ kind, row });
+    else toggle(kind, row);
+  }
+
   return (
     <section id="master-management" className="card master-management">
       {!embedded && <h2>Master Management</h2>}
-      <p>
-        Manage dropdown choices. Codes and saved transaction mappings stay
-        unchanged when names are edited.
-      </p>
-      <div className="master-summary">
-        {[
-          ["Total Master Entities", summary.entities],
-          ["Total Master Values", summary.values],
-          ["Active Master Values", summary.active_values],
-        ].map(([label, n]) => (
-          <div className="master-summary-item" key={label}>
-            <span>{label}</span>
-            <strong>{n ?? "—"}</strong>
+      {!form && !confirm && <ErrorBox error={error} />}
+      {notice && <div className="notice success" role="status"><Check size={16} />{notice}</div>}
+      <div className="master-workspace">
+        <aside className="master-categories" aria-label="Dropdown lists">
+          <div className="master-heading">
+            <h3>Dropdown lists</h3>
+            <button type="button" className="icon-button" aria-label="Add list" title="Add list" onClick={() => start("entity")}><Plus size={17} /></button>
           </div>
-        ))}
-      </div>
-      <ErrorBox error={error} />
-      {notice && (
-        <div className="notice success" role="status">
-          {notice}
-        </div>
-      )}
-      <div className="master-toolbar">
-        <label>
-          Search entities
-          <input
-            value={entitySearch}
-            onChange={(e) => {
+          <label className="master-search">
+            <Search size={15} aria-hidden="true" />
+            <input aria-label="Find a dropdown list" placeholder="Find a list" value={entitySearch} onChange={(e) => {
               setEntitySearch(e.target.value);
               setEntityPage(1);
-            }}
-          />
-        </label>
-        <label>
-          Entity
-          <select
-            aria-label="Master entity"
-            value={selected}
-            onChange={(e) => {
-              setSelected(e.target.value);
+              setSearch("");
+              setStatus("all");
               setPage(1);
-            }}
-          >
-            <option value="">Select entity</option>
-            {entities.map((e) => (
-              <option key={e.entity_id} value={e.entity_id}>
-                {e.entity_name}
-                {e.is_active ? "" : " (Inactive)"}
-              </option>
+            }} />
+          </label>
+          <div className="master-list" aria-busy={loadingEntities}>
+            {entities.map((item) => (
+              <button type="button" key={item.entity_id} className="master-list-button"
+                aria-pressed={String(item.entity_id) === String(selected)}
+                onClick={() => selectEntity(item.entity_id)}>
+                <span>{item.entity_name}{!item.is_active && <small>Inactive</small>}</span>
+                <ChevronRight size={14} aria-hidden="true" />
+              </button>
             ))}
-          </select>
-        </label>
-        <button className="primary" onClick={() => start("entity")}>
-          Add entity
-        </button>
+            {!entities.length && <p role="status">{loadingEntities ? "Loading lists?" : "No lists match your search."}</p>}
+          </div>
+          {entityTotal > 100 && (
+            <div className="master-pagination">
+              <button disabled={entityPage === 1 || loadingEntities} onClick={() => setEntityPage((p) => p - 1)}>Previous lists</button>
+              <button disabled={entityPage * 100 >= entityTotal || loadingEntities} onClick={() => setEntityPage((p) => p + 1)}>Next lists</button>
+            </div>
+          )}
+        </aside>
         {entity && (
-          <>
-            <button onClick={() => start("entity", entity)}>Edit entity</button>
-            <button disabled={busy} onClick={() => toggle("entity", entity)}>
-              {entity.is_active ? "Deactivate entity" : "Activate entity"}
-            </button>
-          </>
-        )}
-      </div>
-      {entityTotal > 100 && (
-        <div className="master-toolbar">
-          <button
-            disabled={entityPage === 1}
-            onClick={() => setEntityPage((p) => p - 1)}
-          >
-            Previous entities
-          </button>
-          <span>Entity page {entityPage}</span>
-          <button
-            disabled={entityPage * 100 >= entityTotal}
-            onClick={() => setEntityPage((p) => p + 1)}
-          >
-            Next entities
-          </button>
-        </div>
-      )}
-      {selected && (
-        <>
-          <div className="master-toolbar">
-            <label>
-              Search values
-              <input
-                value={search}
-                onChange={(e) => {
+          <div className="master-detail">
+            <div className="master-heading">
+              <div>
+                <h3>{entity.entity_name}</h3>
+                {entity.description && <p>{entity.description}</p>}
+                {!entity.is_active && <p>This list is inactive. Activate it to add options.</p>}
+              </div>
+              <div className="master-actions">
+                <button onClick={() => start("entity", entity)}><Pencil size={14} /> Edit list</button>
+                <button disabled={busy} onClick={() => changeStatus("entity", entity)}>{entity.is_active ? "Deactivate list" : "Activate list"}</button>
+              </div>
+            </div>
+            <div className="master-filters">
+              <label className="master-search">
+                <Search size={15} aria-hidden="true" />
+                <input aria-label="Search options" placeholder="Search options" value={search} onChange={(e) => {
                   setSearch(e.target.value);
                   setPage(1);
-                }}
-              />
-            </label>
-            <label>
-              Status
-              <select
-                aria-label="Master value status"
-                value={status}
-                onChange={(e) => {
-                  setStatus(e.target.value);
-                  setPage(1);
-                }}
-              >
-                <option value="all">All</option>
+                }} />
+              </label>
+              <select aria-label="Master value status" value={status} onChange={(e) => {
+                setStatus(e.target.value);
+                setPage(1);
+              }}>
+                <option value="all">All statuses</option>
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
               </select>
-            </label>
-            <button
-              className="primary"
-              disabled={!entity?.is_active}
-              onClick={() => start("value")}
-            >
-              Add value
-            </button>
-          </div>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  {[
-                    "Value name",
-                    "Value code",
-                    "Display order",
-                    "Status",
-                    "Actions",
-                  ].map((s) => (
-                    <th key={s}>{s}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.entity_value_id}>
-                    <td>{row.value_name}</td>
-                    <td>{row.value_code}</td>
-                    <td>{row.display_order}</td>
-                    <td>{row.is_active ? "Active" : "Inactive"}</td>
-                    <td>
-                      <div className="master-actions">
-                        <button onClick={() => start("value", row)}>
-                          Edit
-                        </button>
-                        <button
-                          disabled={busy}
-                          onClick={() => toggle("value", row)}
-                        >
-                          {row.is_active ? "Deactivate" : "Activate"}
-                        </button>
+              <button className="primary" disabled={!entity.is_active} onClick={() => start("value")}><Plus size={16} /> Add option</button>
+            </div>
+            <div className="master-options" aria-busy={loading}>
+              {loading ? <p role="status">Loading options?</p> : rows.length ? (
+                <ul>
+                  {rows.map((row) => (
+                    <li key={row.entity_value_id}>
+                      <div className="master-option-name">
+                        <strong>{row.value_name}</strong>
+                        <span>{row.description || row.value_code}</span>
                       </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      <span className={`master-state ${row.is_active ? "is-active" : ""}`}>{row.is_active ? "Active" : "Inactive"}</span>
+                      <div className="master-actions">
+                        <button onClick={() => start("value", row)}><Pencil size={14} /> Edit</button>
+                        <button disabled={busy} onClick={() => changeStatus("value", row)}>{row.is_active ? "Deactivate" : "Activate"}</button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p role="status">{search || status !== "all" ? "No options match your filters." : "No options in this list yet."}</p>}
+            </div>
+            {total > 20 && (
+              <div className="master-pagination">
+                <span>Page {page} of {Math.ceil(total / 20)} ? {total} options</span>
+                <button disabled={page === 1 || loading} onClick={() => setPage((p) => p - 1)}>Previous</button>
+                <button disabled={page * 20 >= total || loading} onClick={() => setPage((p) => p + 1)}>Next</button>
+              </div>
+            )}
           </div>
-          {!rows.length && !loading && <p>No master values found.</p>}
-          <div className="master-toolbar">
-            <button
-              disabled={page === 1 || loading}
-              onClick={() => setPage((p) => p - 1)}
-            >
-              Previous
-            </button>
-            <span>
-              Page {page} · {total} values
-            </span>
-            <button
-              disabled={page * 20 >= total || loading}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </button>
+        )}
+      </div>
+      {confirm && (
+        <Modal title={`Deactivate ${confirm.row.entity_name || confirm.row.value_name}?`} close={() => !busy && setConfirm(null)}>
+          <ErrorBox error={error} />
+          <p>{confirm.kind === "entity" ? "Options in this list will be hidden from new selections." : "This option will be hidden from new selections."} Existing records keep their saved choices.</p>
+          <div className="modal-footer">
+            <button disabled={busy} onClick={() => setConfirm(null)}>Keep active</button>
+            <button className="danger-button" disabled={busy} onClick={() => toggle(confirm.kind, confirm.row)}>Confirm deactivation</button>
           </div>
-        </>
+        </Modal>
       )}
-      {loading && <p role="status">Loading masters…</p>}
       {form && (
         <Modal
-          title={`${form.id ? "Edit" : "Add"} ${form.kind}`}
+          title={`${form.id ? "Edit" : "Add"} ${form.kind === "entity" ? "list" : "option"}`}
           close={() => !busy && setForm(null)}
         >
           <form onSubmit={save}>
@@ -337,12 +290,12 @@ export default function MasterManagement({
             <div className="form-grid">
               {form.kind === "value" && (
                 <label>
-                  Entity
+                  Dropdown list
                   <input readOnly value={entity?.entity_name || selected} />
                 </label>
               )}
               <label>
-                {form.kind === "entity" ? "Entity" : "Value"} name
+                {form.kind === "entity" ? "List" : "Option"} name
                 <input
                   autoFocus
                   required
@@ -352,7 +305,7 @@ export default function MasterManagement({
                 />
               </label>
               <label>
-                Generated code
+                {form.id ? "Code" : "Generated code"}
                 <input readOnly value={code} />
                 {codeError && <small role="alert">{codeError}</small>}
               </label>
@@ -368,6 +321,7 @@ export default function MasterManagement({
               </label>
               <label>
                 Display order
+                <small>Lower numbers appear first.</small>
                 <input
                   type="number"
                   required
@@ -393,7 +347,7 @@ export default function MasterManagement({
                 </select>
               </label>
             </div>
-            <div className="modal-actions">
+            <div className="modal-footer">
               <button
                 type="button"
                 disabled={busy}
@@ -402,7 +356,7 @@ export default function MasterManagement({
                 Cancel
               </button>
               <button className="primary" disabled={busy || !code}>
-                {busy ? "Saving…" : "Save master"}
+                {busy ? "Saving…" : "Save changes"}
               </button>
             </div>
           </form>

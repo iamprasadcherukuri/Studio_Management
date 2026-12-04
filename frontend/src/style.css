@@ -1624,57 +1624,6 @@ tbody tr:last-child td {
     color: #111 !important;
   }
 }
-.master-management {
-  padding: 28px;
-  margin: 24px 0;
-}
-.master-summary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  margin: 20px 0;
-}
-.master-summary-item {
-  background: var(--bg, #f1f6ff);
-  border: 1px solid var(--border, #dce7f7);
-  border-radius: 12px;
-  padding: 18px;
-  display: grid;
-  gap: 12px;
-}
-.master-summary-item strong {
-  font-size: 28px;
-}
-[data-theme="dark"] .master-summary-item {
-  background: #152135;
-  border-color: #2c3a51;
-}
-.master-toolbar {
-  display: flex;
-  align-items: end;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin: 20px 0;
-}
-.master-toolbar label {
-  display: grid;
-  gap: 8px;
-  min-width: 180px;
-  flex: 1;
-}
-.master-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-@media (max-width: 650px) {
-  .master-summary {
-    grid-template-columns: 1fr;
-  }
-  .master-management {
-    padding: 18px;
-  }
-}
 .customer-search-select {
   position: relative;
   display: flex;

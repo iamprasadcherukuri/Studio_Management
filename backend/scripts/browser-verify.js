@@ -373,57 +373,31 @@ try {
   await expect(
     page.getByRole("heading", { name: "Master Management" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Add entity", exact: true }).click();
-  await page
-    .getByRole("dialog")
-    .getByLabel("Entity name")
-    .fill("Delivery Options");
-  await expect(
-    page.getByRole("dialog").getByLabel("Generated code"),
-  ).toHaveValue("DELIVERY_OPTIONS");
-  await page.getByRole("button", { name: "Save master", exact: true }).click();
-  await expect(page.getByLabel("Master entity")).toHaveValue(/\d+/);
-  await page.getByRole("button", { name: "Add value", exact: true }).click();
-  await page.getByRole("dialog").getByLabel("Value name").fill("Home Delivery");
-  await expect(
-    page.getByRole("dialog").getByLabel("Generated code"),
-  ).toHaveValue("HOME_DELIVERY");
-  await page.getByRole("button", { name: "Save master", exact: true }).click();
-  await expect(
-    page.getByRole("cell", { name: "HOME_DELIVERY", exact: true }),
-  ).toBeVisible();
-  const masterRow = page.getByRole("row").filter({
-    has: page.getByRole("cell", { name: "HOME_DELIVERY", exact: true }),
-  });
+  await page.getByRole("button", { name: "Add list", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("List name").fill("Delivery Options");
+  await expect(page.getByRole("dialog").getByLabel("Generated code")).toHaveValue("DELIVERY_OPTIONS");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Delivery Options" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Add option", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("Option name").fill("Home Delivery");
+  await expect(page.getByRole("dialog").getByLabel("Generated code")).toHaveValue("HOME_DELIVERY");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  const masterRow = page.getByRole("listitem").filter({ hasText: "HOME_DELIVERY" });
   await masterRow.getByRole("button", { name: "Edit", exact: true }).click();
-  await page
-    .getByRole("dialog")
-    .getByLabel("Value name")
-    .fill("Courier Delivery");
-  await expect(
-    page.getByRole("dialog").getByLabel("Generated code"),
-  ).toHaveValue("HOME_DELIVERY");
-  await page.getByRole("button", { name: "Save master", exact: true }).click();
-  await expect(
-    page.getByRole("cell", { name: "Courier Delivery", exact: true }),
-  ).toBeVisible();
-  await masterRow
-    .getByRole("button", { name: "Deactivate", exact: true })
-    .click();
-  await expect(
-    masterRow.getByRole("cell", { name: "Inactive", exact: true }),
-  ).toBeVisible();
-  await page.getByLabel("Search entities").fill("");
-  await expect(
-    page
-      .getByLabel("Master entity")
-      .locator("option")
-      .filter({ hasText: "Album Type" }),
-  ).toHaveCount(1);
-  await page.getByLabel("Master entity").selectOption({ label: "Album Type" });
-  await expect(
-    page.getByRole("cell", { name: "Wedding Album", exact: true }),
-  ).toBeVisible();
+  await page.getByRole("dialog").getByLabel("Option name").fill("Courier Delivery");
+  await expect(page.getByRole("dialog").getByLabel("Code", { exact: true })).toHaveValue("HOME_DELIVERY");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(masterRow.getByText("Courier Delivery", { exact: true })).toBeVisible();
+  await masterRow.getByRole("button", { name: "Deactivate", exact: true }).click();
+  await page.getByRole("button", { name: "Keep active" }).click();
+  await expect(masterRow.getByText("Active", { exact: true })).toBeVisible();
+  await masterRow.getByRole("button", { name: "Deactivate", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm deactivation" }).click();
+  await expect(masterRow.getByText("Inactive", { exact: true })).toBeVisible();
+  await page.getByLabel("Find a dropdown list").fill("Album Type");
+  await page.getByRole("button", { name: "Album Type", exact: true }).click();
+  await page.getByLabel("Search options").fill("Wedding");
+  await expect(page.getByText("Wedding Album", { exact: true })).toBeVisible();
   await mkdir(new URL("../../test-results/", import.meta.url), {
     recursive: true,
   });
@@ -646,6 +620,12 @@ try {
     false,
     "Mobile page should not overflow",
   );
+  await page.getByRole("button", { name: "Toggle navigation" }).click();
+  await nav("Settings");
+  await page.getByRole("button", { name: "Master Management", exact: true }).click();
+  await page.getByRole("button", { name: "Album Type", exact: true }).click();
+  await expect(page.getByText("Wedding Album", { exact: true })).toBeVisible();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
   await page.getByRole("button", { name: "Toggle navigation" }).click();
   await nav("Users");
   await page.getByRole("button", { name: "Add user" }).click();
