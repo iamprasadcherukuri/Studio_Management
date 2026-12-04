@@ -827,6 +827,14 @@ export default function App() {
         .catch(() => {});
   }, [user]);
   useEffect(() => setOpen(false), [location]);
+  useEffect(() => {
+    if (!open) return;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [open]);
   if (loading) return <div className="boot">Opening your studio…</div>;
   if (!user) return <Login onLogin={setUser} />;
   if (user.must_change_password)
@@ -850,36 +858,38 @@ export default function App() {
     nav.find(([, path]) => path === location.pathname)?.[0] || "Dashboard";
   return (
     <div className="app">
-      <aside className={open ? "open" : ""}>
+      {open && <button className="workspace-scrim" aria-label="Close navigation" onClick={() => setOpen(false)} />}
+      <aside id="workspace-navigation" className={open ? "open" : ""}>
         <NavLink to="/" className="brand">
           <div className="logo-box">
             <Camera size={23} />
           </div>
           <div>
-            studio<span> /</span>
-            <small>MANAGEMENT SUITE</small>
+            Studio
+            <small>Photography management</small>
           </div>
         </NavLink>
-        <div className="workspace-label">WORKSPACE</div>
-        <nav>
-          {allowed.map(([name, path, Icon]) => (
-            <NavLink key={name} to={path} end={path === "/"}>
-              <Icon size={19} />
-              <span>{name}</span>
-              {name === "Dashboard" && <i />}
-            </NavLink>
-          ))}
+        <nav aria-label="Studio workspace">
+          {[
+            ["Studio", ["Dashboard", "Calendar", "Bookings", "Customers", "Albums", "Equipment"]],
+            ["Finance", ["Payments", "Invoices", "Expenses", "Reports"]],
+            ["Administration", ["Users", "Settings"]],
+          ].map(([label, names]) => {
+            const links = names.map((name) => allowed.find(([item]) => item === name)).filter(Boolean);
+            if (!links.length) return null;
+            return (
+              <div className="workspace-nav-group" key={label}>
+                <span className="workspace-label">{label}</span>
+                {links.map(([name, path, Icon]) => (
+                  <NavLink key={name} to={path} end={path === "/"}>
+                    <Icon size={18} aria-hidden="true" />
+                    <span>{name}</span>
+                  </NavLink>
+                ))}
+              </div>
+            );
+          })}
         </nav>
-        <div className="sidebar-note">
-          <div className="tiny-icon">
-            <Camera size={18} />
-          </div>
-          <strong>Every detail, in focus.</strong>
-          <p>
-            A little less admin.
-            <br />A lot more creating.
-          </p>
-        </div>
         <div className="profile">
           <div className="avatar">{user.name.slice(0, 2).toUpperCase()}</div>
           <div>
@@ -906,6 +916,8 @@ export default function App() {
             <button
               className="icon-button mobile-menu"
               aria-label="Toggle navigation"
+              aria-controls="workspace-navigation"
+              aria-expanded={open}
               onClick={() => setOpen(!open)}
             >
               <Menu />
@@ -915,7 +927,6 @@ export default function App() {
             <strong>{title}</strong>
           </div>
           <div className="topbar-right">
-            <span className="studio-dot" />
             <span className="studio-name">{settings.name}</span>
             <button
               className="theme-toggle"
@@ -995,10 +1006,6 @@ export default function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </React.Suspense>
-          <footer className="page-footer">
-            <span>{settings.name}</span>
-            <span>Made for moments. Built for your business.</span>
-          </footer>
         </main>
       </div>
     </div>
@@ -1013,11 +1020,11 @@ function Heading({
   return (
     <div className="page-heading">
       <div>
-        <span className="eyebrow">{eyebrow}</span>
+        {eyebrow && <span className="eyebrow">{eyebrow}</span>}
         <h1>{title}</h1>
-        <p>{subtitle}</p>
+        {subtitle && <p>{subtitle}</p>}
       </div>
-      <div className="heading-actions">{children}</div>
+      {children && <div className="heading-actions">{children}</div>}
     </div>
   );
 }

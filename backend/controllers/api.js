@@ -1,5 +1,7 @@
 import { businessDate, isCalendarDate } from "../../shared/business-date.mjs";
 import { once } from "node:events";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { calendarEvents } from "../services/calendar.js";
 import { csvCell } from "../../shared/csv.mjs";
 import { Router } from "express";
@@ -21,6 +23,7 @@ import {
   reversalHistory,
 } from "../services/payment-reversals.js";
 export const api = Router();
+const gzipCalendar = promisify(gzip);
 api.use("/auth", (req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
@@ -139,8 +142,16 @@ api.post("/auth/login", loginLimited, loginAccountLimited, async (req, res) => {
 api.use(auth);
 api.get("/calendar", async (req, res) => {
   const { start, end } = req.query;
+  const encoding = req.acceptsEncodings("gzip", "identity");
+  if (!encoding) throw fail("No supported response encoding", 406);
   const data = await calendarEvents(start, end, req.user.role);
-  res.set("Cache-Control", "no-store").json({ data });
+  const body = JSON.stringify({ data });
+  res.vary("Accept-Encoding").set("Cache-Control", "no-store").type("json");
+  if (encoding === "gzip" && (Buffer.byteLength(body) >= 16_384 || !req.acceptsEncodings("identity"))) {
+    const compressed = await gzipCalendar(body, { level: 1 });
+    return res.set("Content-Encoding", "gzip").send(compressed);
+  }
+  res.send(body);
 });
 api.get("/bookings/search", async (req, res) => {
   const q = req.query.q ?? "";

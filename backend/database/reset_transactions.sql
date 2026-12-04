@@ -1,10 +1,11 @@
--- TRANSACTION RESET: database postgres, schema studio (migrations 001-008).
+-- TRANSACTION RESET: database postgres, schema studio (through migration 008 or 009).
 -- PREPARED ONLY. This file has NOT been run against your live database.
 -- Deletes ALL bookings, booking staff links, payments, reversals, invoices/items,
 -- albums, expenses, equipment assignments and equipment maintenance records.
 -- Retains customers, users/roles, packages, staff, equipment inventory (including
 -- its existing status), event types, master entities/values, settings, branding,
 -- receipt counters, migration history and existing audit logs.
+-- On migration 009, expense submission keys remain blocked after the reset.
 -- IDs and receipt counters are NOT reset, to avoid reusing issued document numbers.
 -- Equipment status is NOT inferred from erased history: review Maintenance and
 -- physical asset availability afterward before accepting new reservations.
@@ -36,9 +37,18 @@ BEGIN
  IF to_regclass('studio.schema_migrations') IS NULL THEN
   RAISE EXCEPTION 'studio.schema_migrations is missing';
  END IF;
- IF (SELECT count(*) FROM studio.schema_migrations WHERE version=ANY(expected))<>8
+ PERFORM pg_advisory_xact_lock(hashtext('studio-migrations:studio'));
+ LOCK TABLE studio.schema_migrations IN SHARE MODE;
+ IF EXISTS(SELECT 1 FROM studio.schema_migrations WHERE version='009_stabilization') THEN
+  expected := array_append(expected,'009_stabilization');
+ END IF;
+ IF (SELECT count(*) FROM studio.schema_migrations WHERE version=ANY(expected))<>cardinality(expected)
  OR EXISTS(SELECT 1 FROM studio.schema_migrations WHERE NOT(version=ANY(expected))) THEN
-  RAISE EXCEPTION 'Reset script requires exactly migrations 001-008; review a different schema version before resetting';
+  RAISE EXCEPTION 'Reset script requires exactly migrations 001-008 or 001-009; review a different schema version before resetting';
+ END IF;
+ IF ('009_stabilization'=ANY(expected)) IS DISTINCT FROM
+    (to_regclass('studio.expense_submission_tombstones') IS NOT NULL) THEN
+  RAISE EXCEPTION 'Migration 009 expense submission storage does not match migration history';
  END IF;
 END;
 $reset_guard$;
@@ -64,6 +74,12 @@ BEGIN
   before_counts := before_counts || jsonb_build_object(target,n);
  END LOOP;
  RAISE NOTICE 'Rows to remove (preview until COMMIT): %',before_counts;
+
+ -- TRUNCATE bypasses row-level DELETE triggers, so retain these keys explicitly.
+ IF EXISTS(SELECT 1 FROM studio.schema_migrations WHERE version='009_stabilization') THEN
+  INSERT INTO studio.expense_submission_tombstones(idempotency_key,request_hash,expense_id)
+  SELECT idempotency_key,request_hash,id FROM studio.expenses WHERE idempotency_key IS NOT NULL;
+ END IF;
 
  TRUNCATE TABLE studio.payment_reversals,studio.payments,studio.invoice_items,
   studio.invoices,studio.equipment_assignments,studio.equipment_maintenance,

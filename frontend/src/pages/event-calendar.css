@@ -14,7 +14,7 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-.calendar-toolbar h2 { margin: 0; font-size: clamp(18px, 2vw, 24px); }
+.calendar-toolbar h2 { margin: 0; font-size: clamp(16px, 1.6vw, 20px); }
 .calendar-controls { flex-wrap: wrap; }
 .calendar-controls :is(input, select, button) {
   width: auto;
@@ -83,9 +83,10 @@
 .calendar-grid .fc-event { cursor: pointer; }
 .calendar-grid .fc-event:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .calendar-grid .fc-daygrid-event { border-radius: 5px; }
-.calendar-event-label { display: block; overflow: hidden; text-overflow: ellipsis; padding: 2px 5px; font-size: 12px; }
+.calendar-event-label { display: block; overflow: hidden; text-overflow: ellipsis; padding: 2px 5px; font-size: 11px; }
+.studio-calendar .calendar-filter { font-size: 11px; }
 .calendar-day-summary { margin-top: 18px; }
-.calendar-day-summary h3 { margin: 0 0 8px; font-size: 15px; }
+.calendar-day-summary h3 { margin: 0 0 8px; font-size: 14px; }
 .calendar-day-summary ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .calendar-day-summary button {
   display: grid;
@@ -95,6 +96,7 @@
   width: 100%;
   padding: 8px 10px;
   text-align: left;
+  font-size: 12px;
 }
 .calendar-day-summary small { display: block; margin-top: 2px; }
 .calendar-day-marker { width: 8px; height: 8px; border-radius: 50%; }

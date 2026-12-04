@@ -472,6 +472,17 @@ try {
   await request("/calendar?start=2026-02-30&end=2026-03-05", { status: 400 });
   await request("/calendar?start=2026-01-01&end=2026-12-01", { status: 400 });
   const staffCalendar = (await request(calendarRange, { auth: staffToken })).data;
+  const compressedCalendar = await fetch(base + calendarRange, {
+    headers: { Authorization: `Bearer ${staffToken}`, "Accept-Encoding": "gzip, identity;q=0" },
+  });
+  assert.equal(compressedCalendar.status, 200);
+  assert.equal(compressedCalendar.headers.get("content-encoding"), "gzip");
+  assert.match(compressedCalendar.headers.get("vary"), /Accept-Encoding/i);
+  assert.deepEqual((await compressedCalendar.json()).data, staffCalendar);
+  const unsupportedEncoding = await fetch(base + calendarRange, {
+    headers: { Authorization: `Bearer ${staffToken}`, "Accept-Encoding": "br, identity;q=0" },
+  });
+  assert.equal(unsupportedEncoding.status, 406);
   assert.ok(staffCalendar.some((entry) => entry.id === `booking-${booking.id}` && entry.start === "2026-11-15"));
   assert.ok(staffCalendar.some((entry) => entry.category === "staff" && entry.title === "Test Photographer"));
   assert.ok(staffCalendar.some((entry) => entry.id === `album-${album.id}` && entry.start === "2026-11-13"));

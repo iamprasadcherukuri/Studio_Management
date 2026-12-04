@@ -30,7 +30,10 @@ try {
       VALUES(1,1,CURRENT_DATE,CURRENT_DATE,'{}','{}',1000,1000,'00000000-0000-4000-8000-000000000003','fixture',1);
     INSERT INTO invoice_items(invoice_id,description,quantity,unit_price,line_total) VALUES(1,'Fixture',1,1000,1000);
     INSERT INTO albums(booking_id,album_type,size,pages) VALUES(1,'Wedding Album','8×12',10);
-    INSERT INTO expenses(date,category,description,amount,method) VALUES(CURRENT_DATE,'Equipment','Fixture',10,'Cash');
+    INSERT INTO expenses(date,category,description,amount,method,idempotency_key,request_hash)
+      VALUES(CURRENT_DATE,'Equipment','Fixture',10,'Cash','00000000-0000-4000-8000-000000000004','live-fixture');
+    INSERT INTO expense_submission_tombstones(idempotency_key,request_hash,expense_id)
+      VALUES('00000000-0000-4000-8000-000000000005','deleted-fixture',999);
     INSERT INTO equipment(asset_code,name,category,condition) VALUES('RESET-FIXTURE','Fixture','Camera','Good');
     INSERT INTO equipment_assignments(equipment_id,booking_id,assigned_by,assigned_date,expected_return_date)
       VALUES(1,1,1,CURRENT_DATE,CURRENT_DATE);
@@ -45,20 +48,26 @@ try {
     for (const table of tables) rows[table] = (await c.query(`SELECT to_jsonb(t) v FROM "${schema}".${table} t ORDER BY to_jsonb(t)::text`)).rows;
     return rows;
   }
-  const original = await snapshot([...targets,...preserved,'audit_logs']);
+  const snapshotTables = [...targets,...preserved,'audit_logs','expense_submission_tombstones'];
+  const original = await snapshot(snapshotTables);
   let sql = (await readFile(new URL('../database/reset_transactions.sql',import.meta.url),'utf8')).replace(/\bstudio\b/g,schema);
   const db = decodeURIComponent(url.pathname.slice(1));
   assert.match(db,/^[a-zA-Z0-9_-]+$/);
   // Only the disposable test copy targets the configured local database.
   sql = sql.replace("current_database()<>'postgres'",`current_database()<>'${db}'`);
+  await c.query("INSERT INTO schema_migrations(version) VALUES('010_unknown')");
+  await assert.rejects(() => c.query(sql), /requires exactly migrations/);
+  await c.query('ROLLBACK');
+  await c.query("DELETE FROM schema_migrations WHERE version='010_unknown'");
+  assert.deepEqual(await snapshot(snapshotTables),original);
   await c.query(sql);
-  assert.deepEqual(await snapshot([...targets,...preserved,'audit_logs']),original);
+  assert.deepEqual(await snapshot(snapshotTables),original);
   console.log('PASS: default preview rolls back all deletions and its audit entry');
   await c.query(`CREATE TABLE "${schema}".external_link(booking_id INTEGER REFERENCES "${schema}".bookings(id)); INSERT INTO "${schema}".external_link VALUES(1)`);
   const commitSql = sql.replace(/ROLLBACK;\s*$/,'COMMIT;');
   await assert.rejects(()=>c.query(commitSql), e=>e.code==='0A000');
   await c.query('ROLLBACK');
-  assert.deepEqual(await snapshot([...targets,...preserved,'audit_logs']),original);
+  assert.deepEqual(await snapshot(snapshotTables),original);
   await c.query(`DROP TABLE "${schema}".external_link`);
   console.log('PASS: unknown foreign-key dependency stops reset without cascading');
   const seq = (await c.query(`SELECT last_value FROM "${schema}".bookings_id_seq`)).rows[0];
@@ -70,6 +79,10 @@ try {
   assert.equal(audit.action,'reset_transactions');
   for (const table of targets) assert.equal(audit.details.removed_rows[table],1);
   assert.equal((await c.query(`SELECT count(*)::int n FROM "${schema}".audit_logs`)).rows[0].n,original.audit_logs.length+1);
+  assert.deepEqual((await c.query("SELECT expense_id,request_hash FROM expense_submission_tombstones ORDER BY expense_id")).rows, [
+    { expense_id: 1, request_hash: 'live-fixture' },
+    { expense_id: 999, request_hash: 'deleted-fixture' },
+  ]);
   console.log('PASS: explicit commit empties all 10 transaction tables, preserves setup/counters/IDs and retains audit history');
   const allTables = (await c.query("SELECT tablename FROM pg_tables WHERE schemaname=$1 ORDER BY tablename", [schema])).rows.map(r=>r.tablename);
   const beforeAll = await snapshot(allTables);

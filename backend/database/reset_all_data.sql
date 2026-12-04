@@ -1,4 +1,4 @@
--- CLEAR ALL DATA: database postgres, schema studio, migrations 001-008.
+-- CLEAR ALL DATA: database postgres, schema studio, through migration 008 or 009.
 -- FILE ONLY: not executed against your database.
 -- Removes ALL rows from EVERY studio table EXCEPT schema_migrations.
 -- Includes users, roles, customers, staff, masters, settings, inventory, branding,
@@ -42,10 +42,18 @@ BEGIN
  IF to_regclass('studio.schema_migrations') IS NULL THEN
   RAISE EXCEPTION 'studio.schema_migrations is missing';
  END IF;
+ PERFORM pg_advisory_xact_lock(hashtext('studio-migrations:studio'));
  LOCK TABLE studio.schema_migrations IN SHARE MODE;
- IF (SELECT count(*) FROM studio.schema_migrations WHERE version=ANY(expected))<>8
+ IF EXISTS(SELECT 1 FROM studio.schema_migrations WHERE version='009_stabilization') THEN
+  expected := array_append(expected,'009_stabilization');
+ END IF;
+ IF (SELECT count(*) FROM studio.schema_migrations WHERE version=ANY(expected))<>cardinality(expected)
  OR EXISTS(SELECT 1 FROM studio.schema_migrations WHERE NOT(version=ANY(expected))) THEN
-  RAISE EXCEPTION 'Requires exactly migrations 001-008; review a different schema version before resetting';
+  RAISE EXCEPTION 'Requires exactly migrations 001-008 or 001-009; review a different schema version before resetting';
+ END IF;
+ IF ('009_stabilization'=ANY(expected)) IS DISTINCT FROM
+    (to_regclass('studio.expense_submission_tombstones') IS NOT NULL) THEN
+  RAISE EXCEPTION 'Migration 009 expense submission storage does not match migration history';
  END IF;
  SELECT jsonb_agg(to_jsonb(m) ORDER BY version) INTO migration_history
  FROM studio.schema_migrations m;
