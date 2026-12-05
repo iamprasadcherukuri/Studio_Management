@@ -128,8 +128,23 @@
   }
   .login .login-story :is(.brand, h1) { color: #f3f7ff; }
   .login .login-story p { color: #c5d1e2; }
-  .login-password-controls { display: flex; align-items: stretch; gap: 8px; }
-  .login-password-controls button { flex: none; white-space: nowrap; }
+  .login-password-controls { position: relative; }
+  .login-password-controls input { padding-inline-end: 48px; }
+  .login .login-password-controls button {
+    position: absolute;
+    inset-inline-end: 3px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ui-muted);
+  }
+  .login .login-password-controls button:hover { background: var(--ui-tint); }
   .login > main { background: var(--ui-canvas); }
   .login form {
     width: min(100%, 420px);

@@ -30,6 +30,8 @@ import {
   Plus,
   Search,
   ArrowUpRight,
+  Eye,
+  EyeOff,
   ChevronRight,
   Menu,
   X,
@@ -677,8 +679,14 @@ function Login({ onLogin }) {
                     setForm({ ...form, password: e.target.value })
                   }
                 />
-                  <button type="button" aria-controls="login-password" onClick={() => setShowPassword((visible) => !visible)}>
-                    {showPassword ? "Hide password" : "Show password"}
+                  <button
+                    type="button"
+                    aria-controls="login-password"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    title={showPassword ? "Hide password" : "Show password"}
+                    onClick={() => setShowPassword((visible) => !visible)}
+                  >
+                    {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
                   </button>
                 </div>
               </div>
