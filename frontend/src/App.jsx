@@ -547,6 +547,7 @@ function Modal({ title, children, close }) {
   );
 }
 function Login({ onLogin }) {
+  const [showPassword, setShowPassword] = useState(false);
   const [initialized, setInitialized] = useState(null),
     [form, setForm] = useState({}),
     [error, setError] = useState(""),
@@ -659,10 +660,12 @@ function Login({ onLogin }) {
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                 />
               </label>
-              <label>
-                Password
+              <div className="login-password-field">
+                <label htmlFor="login-password">Password</label>
+                <div className="login-password-controls">
                 <input
-                  type="password"
+                  id="login-password"
+                  type={showPassword ? "text" : "password"}
                   autoComplete={
                     initialized ? "current-password" : "new-password"
                   }
@@ -674,7 +677,11 @@ function Login({ onLogin }) {
                     setForm({ ...form, password: e.target.value })
                   }
                 />
-              </label>
+                  <button type="button" aria-controls="login-password" onClick={() => setShowPassword((visible) => !visible)}>
+                    {showPassword ? "Hide password" : "Show password"}
+                  </button>
+                </div>
+              </div>
               <button disabled={busy} className="primary full">
                 {busy
                   ? "Please wait…"
